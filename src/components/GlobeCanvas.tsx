@@ -8,6 +8,7 @@ interface GlobeCanvasProps {
   countries: CountryCollection | null
   places: Place[]
   selectedCountry: string
+  selectedPlaceId: string | null
   marks: Record<string, CountryMark>
   flyTo: { lat: number; lon: number } | null
   onCountryClick: (code: string) => void
@@ -18,6 +19,7 @@ export function GlobeCanvas({
   countries,
   places,
   selectedCountry,
+  selectedPlaceId,
   marks,
   flyTo,
   onCountryClick,
@@ -47,7 +49,7 @@ export function GlobeCanvas({
   const features = (countries?.features ?? []).filter((feature) => countryCodeOf(feature) !== null)
 
   return (
-    <div className="globe-stage" ref={wrapRef}>
+    <div className="globe-canvas" ref={wrapRef} style={{ width: '100%', height: '100%' }}>
       <Globe
         ref={globeRef}
         width={size.width}
@@ -77,8 +79,8 @@ export function GlobeCanvas({
         pointLat="lat"
         pointLng="lon"
         pointAltitude={(place) => 0.012 + Math.min(((place as Place).elevation ?? 800) / 180000, 0.04)}
-        pointRadius={0.28}
-        pointColor={() => '#d4a359'}
+        pointRadius={(place) => ((place as Place).id === selectedPlaceId ? 0.42 : 0.26)}
+        pointColor={(place) => ((place as Place).id === selectedPlaceId ? '#f0d7a4' : '#d4a359')}
         pointLabel={(place) => (place as Place).name}
         onPointClick={(place) => onPlaceClick(place as Place)}
       />

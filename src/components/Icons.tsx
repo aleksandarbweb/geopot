@@ -24,3 +24,20 @@ export function FieldIcon() {
     </svg>
   )
 }
+
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  )
+}
+
+export function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.2" />
+      <path d="M16 16.2 20 20.2" />
+    </svg>
+  )
+}
