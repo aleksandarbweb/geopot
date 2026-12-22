@@ -1,13 +1,14 @@
-import type { AppStore, CountryMark, HikeLogEntry, HikeMark } from '../types'
+import type { AppStore, CountryMark, HikeLogEntry, HikeMark, LocationPrompt, Place, RockType } from '../types'
 
 const KEY = 'geopot.store.v1'
 
 export const EMPTY_STORE: AppStore = {
-  version: 1,
+  version: 2,
   selectedCountry: 'SI',
   countries: {},
   hikes: {},
   lastLocation: null,
+  locationPrompt: 'unset',
 }
 
 function isMark(value: unknown): value is CountryMark {
@@ -18,9 +19,32 @@ function isHikeMark(value: unknown): value is HikeMark {
   return value === 'completed' || value === 'wishlist'
 }
 
+function isLocationPrompt(value: unknown): value is LocationPrompt {
+  return value === 'unset' || value === 'granted' || value === 'stayed'
+}
+
+function isPlaceSource(value: unknown): value is Place['source'] {
+  return value === 'curated' || value === 'osm' || value === 'wikidata'
+}
+
+function isRockType(value: unknown): value is RockType {
+  return value === 'Limestone'
+    || value === 'Dolomite'
+    || value === 'Flysch'
+    || value === 'Karst'
+    || value === 'Igneous/Metamorphic'
+    || value === 'Unknown'
+}
+
+function storeVersion(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object') return null
+  const version = (raw as { version?: unknown }).version
+  return typeof version === 'number' ? version : null
+}
+
 export function parseStore(raw: unknown): AppStore {
   if (!raw || typeof raw !== 'object') return { ...EMPTY_STORE }
-  const data = raw as Partial<AppStore>
+  const data = raw as Partial<AppStore> & { version?: unknown; locationPrompt?: unknown }
   const countries: Record<string, CountryMark> = {}
   if (data.countries && typeof data.countries === 'object') {
     for (const [code, mark] of Object.entries(data.countries)) {
@@ -40,11 +64,14 @@ export function parseStore(raw: unknown): AppStore {
         mark: hike.mark,
         note: typeof hike.note === 'string' ? hike.note : '',
         updatedAt: hike.updatedAt ?? new Date().toISOString(),
+        ...(typeof hike.elevation === 'number' || hike.elevation === null ? { elevation: hike.elevation } : {}),
+        ...(isPlaceSource(hike.source) ? { source: hike.source } : {}),
+        ...(isRockType(hike.rock) ? { rock: hike.rock } : {}),
       }
     }
   }
   return {
-    version: 1,
+    version: 2,
     selectedCountry: typeof data.selectedCountry === 'string' ? data.selectedCountry : 'SI',
     countries,
     hikes,
@@ -54,6 +81,7 @@ export function parseStore(raw: unknown): AppStore {
       typeof data.lastLocation.lon === 'number'
         ? data.lastLocation
         : null,
+    locationPrompt: isLocationPrompt(data.locationPrompt) ? data.locationPrompt : 'unset',
   }
 }
 
@@ -69,7 +97,7 @@ export function loadStore(): AppStore {
 
 export function saveStore(store: AppStore): string | null {
   try {
-    localStorage.setItem(KEY, JSON.stringify(store))
+    localStorage.setItem(KEY, JSON.stringify({ ...store, version: 2 }))
     return null
   } catch (error) {
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
@@ -80,7 +108,8 @@ export function saveStore(store: AppStore): string | null {
 }
 
 export function exportStore(store: AppStore): void {
-  const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' })
+  const payload = { ...store, version: 2 as const }
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -92,9 +121,9 @@ export function exportStore(store: AppStore): void {
 export async function importStoreFile(file: File): Promise<AppStore> {
   const text = await file.text()
   const parsed = JSON.parse(text) as unknown
-  const store = parseStore(parsed)
-  if (store.version !== 1) {
+  const version = storeVersion(parsed)
+  if (version !== 1 && version !== 2) {
     throw new Error('This file is not a GeoPot backup.')
   }
-  return store
+  return parseStore(parsed)
 }

@@ -23,6 +23,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Massive and bedded Upper Triassic limestone. Karstified high plateaus; the former Triglav Glacier is no longer classed as a glacier. Nearby Vrata limestones hold marine fossils.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-jalovec',
@@ -41,6 +42,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Bedded Dachstein limestone with dolomite beds. The Julian Alps here are alpine karst limestone country.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-skrlatica',
@@ -59,6 +61,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Bedded Upper Triassic limestone. Range-level alpine karst; peak-specific fossil notes are not curated here.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-grintovec',
@@ -77,6 +80,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Massive and thick-bedded limestone. Nearby Logarska dolina and Kamniška Bistrica are glacially shaped valleys.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-razor',
@@ -95,6 +99,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Limestone karst with nearby Križ Plateau caves, sinkholes, and limestone pavements, shaped by ice, water, and weather.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-velika-planina',
@@ -113,6 +118,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'Karstified pasture plateau with dolines, including the collapse dolines Velika and Mala Vetrnica. High point Gradišče is 1666 m.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-triglav-lakes',
@@ -125,12 +131,14 @@ export const SLOVENIA_PLACES: Place[] = [
     region: 'Julian Alps',
     kind: 'valley',
     countryCode: 'SI',
+    aliases: ['Dolina Triglavskih jezer'],
     geology: {
       rock: 'Limestone',
       era: 'Jurassic',
       notes: 'Jurassic limestones hold the lakes. Alpine karst, glacial polish, and reddish limestone with ammonites; an ammonite slab is set in the hut wall.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-vintgar',
@@ -143,6 +151,7 @@ export const SLOVENIA_PLACES: Place[] = [
     region: 'Julian Alps edge',
     kind: 'gorge',
     countryCode: 'SI',
+    aliases: ['Vintgar', 'Blejski vintgar'],
     geology: {
       rock: 'Limestone',
       era: 'Middle Triassic (Ladinian)',
@@ -167,6 +176,7 @@ export const SLOVENIA_PLACES: Place[] = [
       notes: 'The massif is mainly Dachstein limestone with dolomite. Dark manganese beds in Liassic limestone below the summit give the mountain its name.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
   {
     id: 'si-rakov-skocjan',
@@ -179,11 +189,13 @@ export const SLOVENIA_PLACES: Place[] = [
     region: 'Inner Carniola karst',
     kind: 'karst',
     countryCode: 'SI',
+    aliases: ['Rak Škocjan'],
     geology: {
       rock: 'Karst',
       era: 'Early Cretaceous–Cenomanian',
       notes: 'Dark limestone and grainy dolomite. A collapse valley of a former cave: the Rak rises, sinks, and leaves the Little and Big Natural Bridges.',
     },
     source: 'curated',
+    elevationSource: 'source',
   },
 ]

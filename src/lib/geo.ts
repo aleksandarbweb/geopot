@@ -5,6 +5,19 @@ const A3_TO_A2: Record<string, string> = {
   NOR: 'NO',
 }
 
+export function distanceKm(
+  from: { lat: number; lon: number },
+  to: { lat: number; lon: number },
+): number {
+  const toRad = (value: number) => (value * Math.PI) / 180
+  const dLat = toRad(to.lat - from.lat)
+  const dLon = toRad(to.lon - from.lon)
+  const lat1 = toRad(from.lat)
+  const lat2 = toRad(to.lat)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
 export function countryCodeOf(feature: CountryFeature): string | null {
   const props = feature.properties
   const candidates = [props.ISO_A2, props.WB_A2, props.ISO_A2_EH]

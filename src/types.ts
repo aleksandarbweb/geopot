@@ -4,11 +4,21 @@ export type RockType = 'Limestone' | 'Dolomite' | 'Flysch' | 'Karst' | 'Igneous/
 export type PlaceKind = 'summit' | 'plateau' | 'valley' | 'gorge' | 'karst' | 'peak' | 'viewpoint' | 'hut'
 export type CountryMark = 'visited' | 'wishlist'
 export type HikeMark = 'completed' | 'wishlist'
+export type ElevationSource = 'source' | 'dem'
+export type LocationPrompt = 'unset' | 'granted' | 'stayed'
+export type LandformKind = 'cave' | 'cliff' | 'sinkhole' | 'glacier' | 'ridge' | 'spring'
+export type PlaceSort = 'elevation' | 'name' | 'nearby'
 
 export interface GeologyCard {
   rock: RockType
   era: string
   notes: string
+}
+
+export interface NearbyLandform {
+  name: string
+  kind: LandformKind
+  distanceKm: number
 }
 
 export interface Place {
@@ -24,6 +34,14 @@ export interface Place {
   countryCode: string
   geology: GeologyCard
   source: 'curated' | 'osm' | 'wikidata'
+  wikidataId?: string
+  osmId?: string
+  aliases?: string[]
+  description?: string
+  prominence?: number
+  range?: string
+  elevationSource?: ElevationSource
+  nearbyLandforms?: NearbyLandform[]
 }
 
 export interface CountryFeature {
@@ -87,12 +105,16 @@ export interface HikeLogEntry {
   mark: HikeMark
   note: string
   updatedAt: string
+  elevation?: number | null
+  source?: Place['source']
+  rock?: RockType
 }
 
 export interface AppStore {
-  version: 1
+  version: 2
   selectedCountry: string
   countries: Record<string, CountryMark>
   hikes: Record<string, HikeLogEntry>
   lastLocation: { lat: number; lon: number } | null
+  locationPrompt: LocationPrompt
 }

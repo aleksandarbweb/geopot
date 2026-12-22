@@ -1,9 +1,19 @@
+import type { RockType } from '../types'
+
 export interface GuideEntry {
   id: string
   group: 'rocks' | 'mohs' | 'karst'
   title: string
   body: string
   keywords: string[]
+}
+
+export const ROCK_GUIDE_LINKS: Record<Exclude<RockType, 'Unknown'>, string[]> = {
+  Limestone: ['sedimentary', 'mohs-3', 'karren'],
+  Dolomite: ['sedimentary'],
+  Flysch: ['flysch'],
+  Karst: ['doline', 'karren', 'polje'],
+  'Igneous/Metamorphic': ['igneous', 'metamorphic'],
 }
 
 export const FIELD_GUIDE: GuideEntry[] = [

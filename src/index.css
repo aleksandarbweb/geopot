@@ -17,6 +17,7 @@
   --shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
   --radius: 16px;
   --nav-h: 76px;
+  --atlas-peek: 30dvh;
   --font: "Schibsted Grotesk", "Avenir Next", "Segoe UI", sans-serif;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: dark;
@@ -197,7 +198,7 @@ input, textarea { caret-color: var(--accent); }
   padding: 0 12px calc(var(--nav-h) + env(safe-area-inset-bottom) + 10px);
 }
 
-.main:has(.globe-layout) {
+.main.is-globe {
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -207,6 +208,27 @@ input, textarea { caret-color: var(--accent); }
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
+  position: relative;
+}
+
+.tab-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.tab-pill.is-ready {
+  opacity: 1;
+  transition: transform 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease), opacity 160ms var(--ease);
+}
+
+.tab-pill.is-instant {
+  transition: none;
 }
 
 .bottom-nav {
@@ -225,6 +247,8 @@ input, textarea { caret-color: var(--accent); }
 .top-nav { display: none; }
 
 .tab {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -240,7 +264,7 @@ input, textarea { caret-color: var(--accent); }
 .tab:hover { color: var(--text); }
 
 .tab[aria-current="page"] {
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--text);
 }
 
@@ -249,12 +273,25 @@ input, textarea { caret-color: var(--accent); }
   max-width: 100%;
 }
 
+.field-layout {
+  display: grid;
+  gap: 12px;
+}
+
 .globe-layout {
   position: relative;
   flex: 1;
   min-height: 0;
   height: 100%;
   display: grid;
+}
+
+.globe-layout.is-parked {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .globe-stage {
@@ -274,7 +311,7 @@ input, textarea { caret-color: var(--accent); }
 .globe-caption {
   position: absolute;
   left: 12px;
-  bottom: calc(min(64%, 560px) + 10px);
+  bottom: calc(var(--atlas-peek) + 10px);
   margin: 0;
   padding: 6px 10px;
   border-radius: 999px;
@@ -284,24 +321,147 @@ input, textarea { caret-color: var(--accent); }
   pointer-events: none;
 }
 
-.location-float {
+.globe-overlay {
   position: absolute;
   left: 12px;
   right: 12px;
   top: 12px;
   z-index: 3;
-  display: grid;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(11, 15, 23, 0.82);
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.globe-overlay p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.82rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.globe-label {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(11, 15, 23, 0.82);
+  color: #f4f1ea;
+  font: 650 12px/1.2 var(--font);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transform: translate(-50%, -120%);
+  pointer-events: auto;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.globe-label.is-above {
+  transform: translate(-50%, -120%);
+}
+
+.globe-label.is-below {
+  transform: translate(-50%, 16px);
+}
+
+.globe-label.is-left {
+  transform: translate(calc(-100% - 14px), -50%);
+}
+
+.globe-label.is-right {
+  transform: translate(14px, -50%);
+}
+
+.peak-reticle,
+.peak-nameplate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.peak-reticle {
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1.5px solid #d4a359;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(11, 15, 23, 0.55);
+}
+
+.peak-reticle::before,
+.peak-reticle::after {
+  content: "";
+  position: absolute;
+  background: #d4a359;
+}
+
+.peak-reticle::before {
+  left: 50%;
+  top: -5px;
+  width: 1.5px;
+  height: 44px;
+  margin-left: -0.75px;
+}
+
+.peak-reticle::after {
+  top: 50%;
+  left: -5px;
+  height: 1.5px;
+  width: 44px;
+  margin-top: -0.75px;
+}
+
+.peak-nameplate {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(19, 26, 38, 0.92);
+  border: 1px solid rgba(212, 163, 89, 0.55);
+  color: #f4f1ea;
+  font: 650 13px/1.2 var(--font);
+  white-space: nowrap;
+}
+
+.peak-stamp {
+  display: block;
+  width: 11px;
+  height: 11px;
+  margin: 10px 0 0 9px;
+  border: 1.5px solid #d4a359;
+  background:
+    linear-gradient(#d4a359, #d4a359) center / 5px 1.5px no-repeat,
+    rgba(19, 26, 38, 0.88);
+  pointer-events: none;
+}
+
+.location-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 12px;
-  border-radius: 16px;
-  background: rgba(19, 26, 38, 0.94);
+  margin: 0 12px 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  background: var(--card);
   border: 1px solid var(--line);
 }
 
-.location-float p {
+.location-chip p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: 0.8rem;
+  min-width: 0;
+}
+
+.location-chip .solid-btn,
+.location-chip .ghost-btn {
+  min-height: 44px;
+  padding: 0 12px;
 }
 
 .panel, .card {
@@ -337,11 +497,66 @@ input, textarea { caret-color: var(--accent); }
   z-index: 2;
   display: flex;
   flex-direction: column;
-  max-height: min(64%, 560px);
-  overflow: auto;
-  padding: 6px 14px 12px;
+  height: var(--atlas-peek);
+  max-height: var(--atlas-peek);
+  overflow: hidden;
+  padding: 4px 14px 10px;
   border-radius: 22px 22px 16px 16px;
   box-shadow: var(--shadow);
+}
+
+.atlas-panel.is-open {
+  height: min(72%, 620px);
+  max-height: min(72%, 620px);
+  overflow: auto;
+}
+
+.atlas-panel.is-behind-card {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.atlas-peek-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.atlas-peek-hint {
+  margin: 0;
+}
+
+.atlas-panel.is-peek .atlas-head .faint {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.atlas-open-btn {
+  width: 100%;
+}
+
+.atlas-panel.is-peek .atlas-full {
+  display: none;
+}
+
+.atlas-panel.is-open .atlas-peek-list {
+  display: none;
+}
+
+.atlas-marks {
+  margin-top: 8px;
+}
+
+.sheet-handle-btn {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .atlas-panel .search-field { margin-top: 8px; }
@@ -372,8 +587,20 @@ input, textarea { caret-color: var(--accent); }
   background: var(--bg-elev);
 }
 
+.difficulty-row,
+.sort-row {
+  display: flex;
+  flex-wrap: wrap;
+  grid-template-columns: none;
+}
+
+.difficulty-row .chip,
+.sort-row .chip {
+  flex: 1 1 auto;
+}
+
 .segmented .chip {
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   border-radius: 10px;
@@ -435,8 +662,21 @@ input, textarea { caret-color: var(--accent); }
 
 .place-list {
   display: grid;
-  gap: 6px;
+  gap: 12px;
   margin-top: 12px;
+}
+
+.place-group {
+  display: grid;
+  gap: 6px;
+}
+
+.place-group h3 {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
 .place-item {
@@ -498,18 +738,74 @@ input, textarea { caret-color: var(--accent); }
   border: 0;
 }
 
+.boot-survey {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  height: 2px;
+  pointer-events: none;
+}
+
+.boot-survey-line {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: survey-draw 400ms var(--ease) forwards, survey-hide 1ms linear 400ms forwards;
+}
+
+@keyframes survey-draw {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes survey-hide {
+  to { opacity: 0; }
+}
+
+@keyframes overlay-rise {
+  from { transform: translateY(22px); }
+  to { transform: translateY(0); }
+}
+
+@keyframes overlay-slide {
+  from { transform: translateX(28px); }
+  to { transform: translateX(0); }
+}
+
+@keyframes overlay-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .sheet {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 31;
-  max-height: 84dvh;
   overflow: auto;
-  padding: 10px 16px calc(22px + env(safe-area-inset-bottom));
+  padding: 4px 16px calc(18px + env(safe-area-inset-bottom));
   background: var(--card);
   border-radius: 22px 22px 0 0;
   box-shadow: var(--shadow);
+  animation: overlay-rise 200ms var(--ease);
+}
+
+.sheet-backdrop {
+  animation: overlay-fade 200ms var(--ease);
+}
+
+.sheet.is-half {
+  height: 50dvh;
+  max-height: 50dvh;
+}
+
+.sheet.is-full {
+  height: 84dvh;
+  max-height: 84dvh;
 }
 
 .sheet-top {
@@ -520,11 +816,12 @@ input, textarea { caret-color: var(--accent); }
 }
 
 .sheet-handle {
+  display: block;
   width: 42px;
   height: 4px;
   border-radius: 99px;
   background: rgba(244, 241, 234, 0.24);
-  margin: 4px auto 8px;
+  margin: 0 auto;
 }
 
 .peak-meta {
@@ -574,6 +871,59 @@ input, textarea { caret-color: var(--accent); }
 }
 
 .geology-block p:last-child { margin-bottom: 0; }
+
+.dossier-block,
+.landform-block {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.dossier-block h3,
+.landform-block h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+
+.dossier-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.dossier-list div {
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.dossier-list dt {
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+
+.dossier-list dd {
+  margin: 2px 0 0;
+}
+
+.source-links { margin: 10px 0 0; }
+
+.landform-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.landform-list li {
+  display: grid;
+  gap: 2px;
+}
+
+.landform-list span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
 
 .peak-actions {
   display: flex;
@@ -733,6 +1083,88 @@ input, textarea { caret-color: var(--accent); }
   background: var(--card);
   border-radius: 22px 22px 0 0;
   padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+  animation: overlay-rise 200ms var(--ease);
+}
+
+.finds-board h2 { margin-bottom: 4px; }
+
+.finds-section { margin-top: 16px; }
+
+.finds-section h3 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  color: var(--accent);
+}
+
+.stamp-grid,
+.country-sheets,
+.lithology-cabinet {
+  display: grid;
+  gap: 10px;
+}
+
+.survey-stamp,
+.country-sheet,
+.lithology-slot {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elev);
+}
+
+.survey-stamp {
+  border-color: rgba(212, 163, 89, 0.38);
+}
+
+.survey-stamp strong,
+.country-sheet strong,
+.lithology-slot strong {
+  display: block;
+}
+
+.stamp-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stamp-rock {
+  margin: 6px 0 0;
+  color: var(--accent);
+  font-size: 0.86rem;
+}
+
+.stamp-guide,
+.lithology-slot .ghost-btn {
+  margin-top: 10px;
+  width: 100%;
+}
+
+.lithology-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.lithology-slot b {
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.lithology-slot.is-filled {
+  border-color: var(--line-strong);
+  background: var(--accent-soft);
+}
+
+.lithology-slot.is-filled b { color: var(--accent); }
+
+.lithology-slot .ghost-btn {
+  grid-column: 1 / -1;
 }
 
 .status {
@@ -762,9 +1194,9 @@ input, textarea { caret-color: var(--accent); }
 
 @media (max-width: 420px) {
   .brand p { display: none; }
-  .location-strip {
-    flex-direction: column;
-    align-items: stretch;
+  .location-chip {
+    border-radius: 16px;
+    flex-wrap: wrap;
   }
 }
 
@@ -785,9 +1217,14 @@ input, textarea { caret-color: var(--accent); }
     padding: 0 14px;
     border-radius: 999px;
   }
+  .top-nav .tab-pill { border-radius: 999px; }
   .globe-layout {
     grid-template-columns: minmax(0, 1.55fr) minmax(360px, 0.9fr);
     gap: 14px;
+  }
+  .globe-layout.is-parked {
+    position: fixed;
+    inset: 0;
   }
   .globe-stage {
     position: relative;
@@ -796,12 +1233,13 @@ input, textarea { caret-color: var(--accent); }
     min-height: 0;
   }
   .globe-caption { top: auto; bottom: 12px; }
-  .location-float {
-    left: 18px;
-    right: auto;
-    width: min(420px, calc(100% - 36px));
+  .location-chip {
+    margin: 0 18px 10px;
+    border-radius: 16px;
   }
-  .atlas-panel {
+  .atlas-panel,
+  .atlas-panel.is-open,
+  .atlas-panel.is-peek {
     position: relative;
     left: auto;
     right: auto;
@@ -812,7 +1250,23 @@ input, textarea { caret-color: var(--accent); }
     border-radius: var(--radius);
     box-shadow: none;
     padding: 14px;
+    visibility: visible;
+    pointer-events: auto;
   }
+  .atlas-panel.is-peek .atlas-full,
+  .atlas-panel .atlas-full {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+  .atlas-peek-list,
+  .atlas-panel.is-open .atlas-peek-list,
+  .atlas-panel.is-peek .atlas-peek-list {
+    display: none;
+  }
+  .sheet-handle-btn { display: none; }
   .place-list {
     flex: 1 1 180px;
     min-height: 180px;
@@ -822,7 +1276,7 @@ input, textarea { caret-color: var(--accent); }
     flex: 0 1 auto;
     border-top: 1px solid var(--line);
     padding-top: 12px;
-    max-height: 38%;
+    max-height: 46%;
     overflow: auto;
   }
   .rock-row {
@@ -850,6 +1304,9 @@ input, textarea { caret-color: var(--accent); }
     gap: 14px;
     align-items: start;
   }
+  .finds-board { grid-column: 1 / -1; }
+  .stamp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .country-sheets, .lithology-cabinet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .weather-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .drawer { align-items: stretch; justify-items: end; }
   .drawer-panel {
@@ -857,6 +1314,7 @@ input, textarea { caret-color: var(--accent); }
     max-height: 100dvh;
     border-radius: 0;
     height: 100%;
+    animation-name: overlay-slide;
   }
 }
 
@@ -865,6 +1323,8 @@ input, textarea { caret-color: var(--accent); }
     animation: none !important;
     transition: none !important;
   }
+  .boot-survey { display: none; }
+  .sheet, .drawer-panel, .sheet-backdrop { animation: none; }
 }
 
 * {

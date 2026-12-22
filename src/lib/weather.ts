@@ -36,12 +36,20 @@ interface OpenMeteoResponse {
 }
 
 export async function fetchElevation(lat: number, lon: number): Promise<number | null> {
-  const url = `https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`
+  const values = await fetchElevations([{ lat, lon }])
+  return values[0] ?? null
+}
+
+export async function fetchElevations(points: Array<{ lat: number; lon: number }>): Promise<Array<number | null>> {
+  if (!points.length) return []
+  const url = `https://api.open-meteo.com/v1/elevation?latitude=${points.map((point) => point.lat).join(',')}&longitude=${points.map((point) => point.lon).join(',')}`
   const response = await fetch(url)
-  if (!response.ok) return null
+  if (!response.ok) return points.map(() => null)
   const json = (await response.json()) as { elevation?: number[] }
-  const value = json.elevation?.[0]
-  return typeof value === 'number' ? Math.round(value) : null
+  return points.map((_, index) => {
+    const value = json.elevation?.[index]
+    return typeof value === 'number' ? Math.round(value) : null
+  })
 }
 
 function cacheId(lat: number, lon: number, elevation: number | null): string {
