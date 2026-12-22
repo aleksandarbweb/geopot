@@ -1,0 +1,26 @@
+export function GlobeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M4 12h16M12 3.8c2.4 2.4 3.6 5.2 3.6 8.2s-1.2 5.8-3.6 8.2C9.6 17.8 8.4 15 8.4 12S9.6 6.2 12 3.8Z" />
+    </svg>
+  )
+}
+
+export function WeatherIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M8 16.5h8.2a3.3 3.3 0 0 0 .3-6.6 4.6 4.6 0 0 0-8.8-1.2A3.4 3.4 0 0 0 8 16.5Z" />
+      <path d="M12 4.2v1.6M5.4 7.2l1.1 1.1M18.6 7.2l-1.1 1.1" />
+    </svg>
+  )
+}
+
+export function FieldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M5 19.2 12 4.8l7 14.4" />
+      <path d="M8.2 13.4h7.6" />
+    </svg>
+  )
+}
