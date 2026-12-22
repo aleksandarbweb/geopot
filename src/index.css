@@ -66,6 +66,8 @@ a { color: var(--accent); }
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .topbar {
@@ -120,7 +122,9 @@ a { color: var(--accent); }
 }
 
 .main {
+  min-width: 0;
   min-height: 0;
+  max-width: 100%;
   padding: 0 12px calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px);
 }
 
@@ -182,6 +186,8 @@ a { color: var(--accent); }
 }
 
 .panel, .card {
+  min-width: 0;
+  max-width: 100%;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -298,9 +304,15 @@ a { color: var(--accent); }
 
 .metric span { color: var(--muted); font-size: 0.8rem; }
 
+.weather-layout, .field-layout, .globe-layout {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .hourly {
   display: flex;
   gap: 8px;
+  max-width: 100%;
   overflow-x: auto;
   padding-bottom: 4px;
 }

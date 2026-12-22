@@ -51,7 +51,8 @@ export default function App() {
   const placesRequest = useRef(0)
 
   const selectedCountry = store.selectedCountry
-  const countryName = countryOptions.find((item) => item.code === selectedCountry)?.name ?? selectedCountry
+  const countryName = countryOptions.find((item) => item.code === selectedCountry)?.name
+    ?? (selectedCountry === 'SI' ? 'Slovenia' : selectedCountry)
 
   useEffect(() => {
     const error = saveStore(store)
