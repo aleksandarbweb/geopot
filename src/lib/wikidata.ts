@@ -34,10 +34,11 @@ export async function fetchWikidataPeaks(countryCode: string): Promise<Place[]> 
         wdt:P2044 ?ele.
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
 }
-LIMIT 120`
+ORDER BY DESC(?ele)
+LIMIT 40`
 
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 28000)
+  const timer = window.setTimeout(() => controller.abort(), 30000)
   try {
     const url = `https://query.wikidata.org/sparql?${new URLSearchParams({ query: sparql, format: 'json' })}`
     const response = await fetch(url, {
@@ -52,7 +53,7 @@ LIMIT 120`
       const id = wikiId(row.item?.value)
       const name = row.itemLabel?.value
       const point = parsePoint(row.coord?.value)
-      if (!id || !name || name === id || !point || seen.has(id)) continue
+      if (!id || !name || name === id || /^Q\d+$/.test(name) || !point || seen.has(id)) continue
       seen.add(id)
       const elevationRaw = row.ele?.value ? Number.parseFloat(row.ele.value) : NaN
       places.push({
@@ -74,7 +75,7 @@ LIMIT 120`
         source: 'wikidata',
       })
     }
-    return places.sort((a, b) => (b.elevation ?? -1) - (a.elevation ?? -1)).slice(0, 40)
+    return places.sort((a, b) => (b.elevation ?? -1) - (a.elevation ?? -1))
   } finally {
     window.clearTimeout(timer)
   }
