@@ -1,5 +1,6 @@
 import type { Place, PlaceKind } from '../types'
 import { mergeOsmAndWikidata, sourceStatus } from './merge'
+import { capStoredPlaces, rankPlaces } from './places'
 import { foldSearch } from './search'
 import { fetchWikidataPeaks } from './wikidata'
 
@@ -11,7 +12,7 @@ const ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ]
 
-const CACHE_PREFIX = 'geopot.overpass.'
+const CACHE_PREFIX = 'geopot.overpass.v2.'
 
 export interface OverpassElement {
   type: string
@@ -63,7 +64,7 @@ export function readOverpassCache(
       const raw = localStorage.getItem(key)
       if (!raw) continue
       const parsed = JSON.parse(raw) as CachePayload
-      if (parsed?.places?.length) return parsed.places
+      if (parsed?.places?.length) return capStoredPlaces(rankPlaces(parsed.places))
     }
     return null
   } catch {
@@ -81,7 +82,7 @@ function writeOverpassCache(
   try {
     const payload: CachePayload = { savedAt: Date.now(), places }
     localStorage.setItem(cacheKey(countryCode, bbox, locationCentered), JSON.stringify(payload))
-    if (locationCentered) localStorage.setItem(cacheKey(countryCode), JSON.stringify(payload))
+    if (!locationCentered) localStorage.setItem(cacheKey(countryCode), JSON.stringify(payload))
   } catch {
     // Cache is optional.
   }
@@ -145,14 +146,8 @@ function toPlace(element: OverpassElement, countryCode: string): Place | null {
   }
 }
 
-function rankPlaces(places: Place[]): Place[] {
-  const peaks = places
-    .filter((place) => place.kind === 'peak')
-    .sort((a, b) => (b.elevation ?? -1) - (a.elevation ?? -1))
-    .slice(0, 40)
-  const viewpoints = places.filter((place) => place.kind === 'viewpoint').slice(0, 12)
-  const huts = places.filter((place) => place.kind === 'hut').slice(0, 12)
-  return [...peaks, ...viewpoints, ...huts]
+function rankLookupPlaces(places: Place[]): Place[] {
+  return capStoredPlaces(places)
 }
 
 export function localBBox(country: PlaceBBox, center: { lat: number; lon: number }): PlaceBBox {
@@ -178,15 +173,16 @@ function scopeFor(countryCode: string, bbox?: PlaceBBox): { areaLine: string; sc
 function queryFor(countryCode: string, kind: 'peak' | 'viewpoint' | 'hut', bbox?: PlaceBBox): string {
   const { areaLine, scope } = scopeFor(countryCode, bbox)
   const filter = kind === 'peak'
-    ? `node["natural"="peak"]["name"]${scope};`
+    ? `node["natural"="peak"]["name"]["ele"]${scope};`
     : kind === 'viewpoint'
       ? `node["tourism"="viewpoint"]["name"]${scope};`
       : `node["tourism"="alpine_hut"]["name"]${scope};`
-  return `[out:json][timeout:20];
+  const limit = kind === 'peak' ? ' 250' : ' 80'
+  return `[out:json][timeout:25];
 ${areaLine}(
   ${filter}
 );
-out center 80;`
+out center${limit};`
 }
 
 async function postQuery(endpoint: string, query: string, timeoutMs = 25000): Promise<OverpassElement[]> {
@@ -248,31 +244,14 @@ async function fetchOverpassKind(
   return elements
     .map((element) => toPlace(element, countryCode))
     .filter((place): place is Place => place !== null)
+    .sort((a, b) => (b.elevation ?? -1) - (a.elevation ?? -1) || a.name.localeCompare(b.name))
 }
 
 async function fetchOverpassPlaces(countryCode: string, bbox?: PlaceBBox): Promise<Place[]> {
-  const [peaks, viewpoints, huts] = await Promise.allSettled([
-    fetchOverpassKind(countryCode, 'peak', bbox),
-    fetchOverpassKind(countryCode, 'viewpoint', bbox),
-    fetchOverpassKind(countryCode, 'hut', bbox),
-  ])
-  const seen = new Set<string>()
-  const places = [
-    ...(peaks.status === 'fulfilled' ? peaks.value : []),
-    ...(viewpoints.status === 'fulfilled' ? viewpoints.value : []),
-    ...(huts.status === 'fulfilled' ? huts.value : []),
-  ].filter((place) => {
-    if (seen.has(place.id)) return false
-    seen.add(place.id)
-    return true
-  })
-  const ranked = rankPlaces(places)
+  const peaks = await fetchOverpassKind(countryCode, 'peak', bbox)
+  const ranked = rankLookupPlaces(peaks)
   if (ranked.length) return ranked
-  throw new Error(
-    peaks.status === 'rejected' && peaks.reason instanceof Error
-      ? peaks.reason.message
-      : 'No named peaks, viewpoints, or huts came back for this country.',
-  )
+  throw new Error('No named peaks came back for this country.')
 }
 
 export async function fetchCountryPlaces(
@@ -287,19 +266,19 @@ export async function fetchCountryPlaces(
 
   const osmPlaces = osmResult.status === 'fulfilled' ? osmResult.value : []
   const wikiPlaces = wikiResult.status === 'fulfilled' ? wikiResult.value : []
-  const merged = mergeOsmAndWikidata(osmPlaces, wikiPlaces)
+  const merged = capStoredPlaces(rankPlaces(mergeOsmAndWikidata(osmPlaces, wikiPlaces)))
 
   if (merged.length) {
     writeOverpassCache(countryCode, merged, bbox, locationCentered)
     return {
       places: merged,
       stale: false,
-      error: sourceStatus(osmPlaces.length, wikiPlaces.length),
+      error: osmPlaces.length || wikiPlaces.length ? null : sourceStatus(osmPlaces.length, wikiPlaces.length),
     }
   }
 
   if (cached?.length) {
-    return { places: cached, stale: true, error: 'Peak lookup is unavailable right now. Showing the last saved list.' }
+    return { places: capStoredPlaces(cached), stale: true, error: 'Peak lookup is unavailable right now. Showing the last saved list.' }
   }
   return { places: [], stale: false, error: 'Peak lookup is unavailable right now.' }
 }
@@ -310,5 +289,5 @@ export function writeMergedCache(
   bbox?: PlaceBBox,
   locationCentered = false,
 ): void {
-  writeOverpassCache(countryCode, places, bbox, locationCentered)
+  writeOverpassCache(countryCode, capStoredPlaces(places), bbox, locationCentered)
 }

@@ -3,12 +3,14 @@ import type { AppStore, CountryMark, HikeLogEntry, HikeMark, LocationPrompt, Pla
 const KEY = 'geopot.store.v1'
 
 export const EMPTY_STORE: AppStore = {
-  version: 2,
+  version: 3,
   selectedCountry: 'SI',
   countries: {},
   hikes: {},
   lastLocation: null,
   locationPrompt: 'unset',
+  countryNotes: {},
+  journalNote: '',
 }
 
 function isMark(value: unknown): value is CountryMark {
@@ -42,6 +44,15 @@ function storeVersion(raw: unknown): number | null {
   return typeof version === 'number' ? version : null
 }
 
+function parseNotes(raw: unknown): Record<string, string> {
+  const notes: Record<string, string> = {}
+  if (!raw || typeof raw !== 'object') return notes
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string' && value.trim()) notes[key] = value
+  }
+  return notes
+}
+
 export function parseStore(raw: unknown): AppStore {
   if (!raw || typeof raw !== 'object') return { ...EMPTY_STORE }
   const data = raw as Partial<AppStore> & { version?: unknown; locationPrompt?: unknown }
@@ -71,7 +82,7 @@ export function parseStore(raw: unknown): AppStore {
     }
   }
   return {
-    version: 2,
+    version: 3,
     selectedCountry: typeof data.selectedCountry === 'string' ? data.selectedCountry : 'SI',
     countries,
     hikes,
@@ -82,6 +93,8 @@ export function parseStore(raw: unknown): AppStore {
         ? data.lastLocation
         : null,
     locationPrompt: isLocationPrompt(data.locationPrompt) ? data.locationPrompt : 'unset',
+    countryNotes: parseNotes(data.countryNotes),
+    journalNote: typeof data.journalNote === 'string' ? data.journalNote : '',
   }
 }
 
@@ -97,7 +110,7 @@ export function loadStore(): AppStore {
 
 export function saveStore(store: AppStore): string | null {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...store, version: 2 }))
+    localStorage.setItem(KEY, JSON.stringify({ ...store, version: 3 }))
     return null
   } catch (error) {
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
@@ -108,7 +121,7 @@ export function saveStore(store: AppStore): string | null {
 }
 
 export function exportStore(store: AppStore): void {
-  const payload = { ...store, version: 2 as const }
+  const payload = { ...store, version: 3 as const }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -122,7 +135,7 @@ export async function importStoreFile(file: File): Promise<AppStore> {
   const text = await file.text()
   const parsed = JSON.parse(text) as unknown
   const version = storeVersion(parsed)
-  if (version !== 1 && version !== 2) {
+  if (version !== 1 && version !== 2 && version !== 3) {
     throw new Error('This file is not a GeoPot backup.')
   }
   return parseStore(parsed)

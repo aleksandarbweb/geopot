@@ -18,9 +18,10 @@ export function WeatherIcon() {
 
 export function FieldIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-      <path d="M5 19.2 12 4.8l7 14.4" />
-      <path d="M8.2 13.4h7.6" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.6 20.4 8 12 12.4 3.6 8Z" />
+      <path d="M3.6 12 12 16.4 20.4 12" />
+      <path d="M3.6 16 12 20.4 20.4 16" />
     </svg>
   )
 }
@@ -38,6 +39,31 @@ export function SearchIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
       <circle cx="11" cy="11" r="6.2" />
       <path d="M16 16.2 20 20.2" />
+    </svg>
+  )
+}
+
+export function LocateIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 4 13.4 20 10.8 13.2 4 10.6Z" />
+    </svg>
+  )
+}
+
+export function BackIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M14.5 5.5 8 12l6.5 6.5" />
+    </svg>
+  )
+}
+
+export function WorldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M8.2 12h7.6M12 7.4v9.2" />
     </svg>
   )
 }

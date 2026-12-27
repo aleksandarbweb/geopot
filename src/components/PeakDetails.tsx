@@ -55,6 +55,7 @@ export function PeakDetails({
   return (
     <div className={compact ? 'peak-details is-card' : 'peak-details'}>
       <h2>{place.name}</h2>
+      <p className="peak-elev-hero">{elevationValue(place)}</p>
       <p className="peak-meta">
         {place.range || place.region}
         {' · '}
@@ -62,10 +63,6 @@ export function PeakDetails({
         {countryMark === 'visited' ? ' · Country visited' : ''}
       </p>
       <dl className="peak-stats">
-        <div>
-          <dt>Elevation</dt>
-          <dd>{elevationValue(place)}</dd>
-        </div>
         <div>
           <dt>{place.source === 'curated' ? 'Trail' : 'Distance'}</dt>
           <dd>{distanceValue(place, lastLocation)}</dd>
@@ -76,13 +73,24 @@ export function PeakDetails({
         </div>
         <div>
           <dt>Rock</dt>
-          <dd>{place.geology.rock}</dd>
+          <dd className="rock-readout">
+            {place.geology.rock !== 'Unknown' && place.source === 'curated' && (
+              <span className={`rock-swatch pattern-${place.geology.rock === 'Igneous/Metamorphic' ? 'igneous' : place.geology.rock.toLowerCase()}`} aria-hidden="true" />
+            )}
+            {place.geology.rock === 'Unknown' ? 'Not mapped' : place.geology.rock}
+          </dd>
         </div>
       </dl>
       <section className="geology-block">
         <h3>Geology</h3>
-        <p className="era">{place.geology.era}</p>
-        {!compact && <p>{place.geology.notes}</p>}
+        <p className="era">{place.geology.rock === 'Unknown' ? 'Geology not in the source data' : place.geology.era}</p>
+        {!compact && (
+          <p>
+            {place.geology.rock === 'Unknown'
+              ? 'This peak comes from OpenStreetMap or Wikidata. Those sources do not include rock type, so GeoPot leaves geology blank instead of guessing.'
+              : place.geology.notes}
+          </p>
+        )}
       </section>
       {!compact && (
       <section className="dossier-block">

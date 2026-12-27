@@ -15,6 +15,7 @@ interface GlobeCanvasProps {
   flyTo: CameraTarget | null
   active: boolean
   viewOffsetY?: number
+  showPlaces?: boolean
   completedIds?: ReadonlySet<string>
   onCountryClick: (code: string) => void
   onPlaceClick: (place: Place) => void
@@ -75,6 +76,7 @@ export function GlobeCanvas({
   flyTo,
   active,
   viewOffsetY = 0,
+  showPlaces = true,
   completedIds,
   onCountryClick,
   onPlaceClick,
@@ -163,7 +165,12 @@ export function GlobeCanvas({
   }, [flyTo, globeReady])
 
   useEffect(() => {
-    if (!globeReady || !active) return
+    if (!globeReady || !active || !showPlaces) {
+      setLabels((current) => (current.length ? [] : current))
+      if (reticleRef.current) reticleRef.current.hidden = true
+      if (nameplateRef.current) nameplateRef.current.hidden = true
+      return
+    }
     let cancelled = false
     let controls: ReturnType<GlobeMethods['controls']> | null = null
     let timer = 0
@@ -246,7 +253,7 @@ export function GlobeCanvas({
       window.clearTimeout(timer)
       window.clearInterval(timer)
     }
-  }, [active, globeReady, places, selectedPlaceId, size.height, size.width])
+  }, [active, globeReady, places, selectedPlaceId, showPlaces, size.height, size.width])
 
   const features = (countries?.features ?? []).filter((feature) => countryCodeOf(feature) !== null)
 
@@ -273,6 +280,7 @@ export function GlobeCanvas({
               }
             }
             if (!active) globe.pauseAnimation()
+            else if (flyTo) globe.pointOfView({ lat: flyTo.lat, lng: flyTo.lon, altitude: flyTo.altitude }, 0)
           }
           window.requestAnimationFrame(() => {
             if (mountedRef.current) setGlobeReady(true)
@@ -282,8 +290,8 @@ export function GlobeCanvas({
         globeImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg"
         bumpImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png"
         showAtmosphere
-        atmosphereColor="#d4a359"
-        atmosphereAltitude={0.18}
+        atmosphereColor="#b98f55"
+        atmosphereAltitude={0.11}
         polygonsData={features}
         polygonCapColor={(feat) => {
           const code = countryCodeOf(feat as CountryFeature)
@@ -296,7 +304,7 @@ export function GlobeCanvas({
         polygonStrokeColor={(feat) => (
           countryCodeOf(feat as CountryFeature) === selectedCountry
             ? 'rgba(240, 215, 164, 0.92)'
-            : 'rgba(244, 241, 234, 0.58)'
+            : 'rgba(244, 241, 234, 0.22)'
         )}
         polygonAltitude={(feat) => (countryCodeOf(feat as CountryFeature) === selectedCountry ? 0.014 : 0.007)}
         polygonsTransitionDuration={reducedMotion ? 0 : 300}
@@ -304,7 +312,7 @@ export function GlobeCanvas({
           const code = countryCodeOf(feat as CountryFeature)
           if (code) onCountryClick(code)
         }}
-        pointsData={places}
+        pointsData={showPlaces ? places : []}
         pointLat="lat"
         pointLng="lon"
         pointAltitude={(place) => 0.014 + Math.min(((place as Place).elevation ?? 800) / 180000, 0.04)}
@@ -317,7 +325,7 @@ export function GlobeCanvas({
         }}
         pointLabel={(place) => (place as Place).name}
         onPointClick={(place) => onPlaceClick(place as Place)}
-        ringsData={selectedPlace ? [selectedPlace] : []}
+        ringsData={showPlaces && selectedPlace ? [selectedPlace] : []}
         ringLat="lat"
         ringLng="lon"
         ringAltitude={0.016}
@@ -325,10 +333,10 @@ export function GlobeCanvas({
         ringMaxRadius={2.6}
         ringPropagationSpeed={reducedMotion ? 0 : 1.15}
         ringRepeatPeriod={reducedMotion ? 0 : 1600}
-        htmlElementsData={[
+        htmlElementsData={showPlaces ? [
           ...labels.filter((label) => !label.selected).map((label) => ({ ...label, htmlKind: 'label' as const })),
           ...places.filter((place) => completed.has(place.id)).map((place) => ({ ...place, htmlKind: 'stamp' as const })),
-        ]}
+        ] : []}
         htmlLat="lat"
         htmlLng="lon"
         htmlAltitude={0.02}
@@ -360,8 +368,8 @@ export function GlobeCanvas({
           onCameraChangeRef.current?.(camera)
         }}
       />
-      <div className="peak-reticle" ref={reticleRef} hidden aria-hidden="true" />
-      <div className="peak-nameplate" ref={nameplateRef} hidden />
+      <div className="peak-reticle" ref={reticleRef} hidden={!showPlaces} aria-hidden="true" />
+      <div className="peak-nameplate" ref={nameplateRef} hidden={!showPlaces} />
     </div>
   )
 }

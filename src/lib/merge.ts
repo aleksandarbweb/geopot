@@ -79,8 +79,6 @@ export function mergeOsmAndWikidata(osmPlaces: Place[], wikiPlaces: Place[]): Pl
 }
 
 export function sourceStatus(osmCount: number, wikiCount: number): string | null {
-  if (osmCount && wikiCount) return 'Places from OpenStreetMap and Wikidata.'
-  if (wikiCount && !osmCount) return 'Showing Wikidata mountains. OpenStreetMap lookup is busy or slower right now.'
-  if (osmCount && !wikiCount) return 'Places from OpenStreetMap. Wikidata mountains did not load this time.'
-  return null
+  if (osmCount || wikiCount) return null
+  return 'Peak lookup is unavailable right now.'
 }

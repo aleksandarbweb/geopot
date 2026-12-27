@@ -117,7 +117,7 @@ export async function fetchWikidataPeaks(countryCode: string): Promise<Place[]> 
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
 }
 ORDER BY DESC(?ele)
-LIMIT 40`
+LIMIT 48`
 
   const places: Place[] = []
   const seen = new Set<string>()

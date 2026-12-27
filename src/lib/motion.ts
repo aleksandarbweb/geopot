@@ -11,5 +11,5 @@ export function overlayDurationMs(normalMs = 200): number {
   return Math.min(250, Math.max(150, normalMs))
 }
 
-export const BOOT_LINE_MS = 400
-export const BOOT_SESSION_KEY = 'geopot.boot.survey'
+export const SPLASH_MS = 2400
+export const BOOT_SESSION_KEY = 'geopot.boot.splash'

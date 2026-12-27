@@ -111,10 +111,12 @@ export interface HikeLogEntry {
 }
 
 export interface AppStore {
-  version: 2
+  version: 3
   selectedCountry: string
   countries: Record<string, CountryMark>
   hikes: Record<string, HikeLogEntry>
   lastLocation: { lat: number; lon: number } | null
   locationPrompt: LocationPrompt
+  countryNotes: Record<string, string>
+  journalNote: string
 }

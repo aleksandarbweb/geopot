@@ -1,22 +1,24 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 const GlobeCanvas = lazy(() => import('./components/GlobeCanvas').then((mod) => ({ default: mod.GlobeCanvas })))
-import { FindsBoard } from './components/FindsBoard'
-import { CloseIcon, FieldIcon, GlobeIcon, SearchIcon, WeatherIcon } from './components/Icons'
+import { BackIcon, CloseIcon, FieldIcon, GlobeIcon, LocateIcon, SearchIcon, WeatherIcon, WorldIcon } from './components/Icons'
+import { JournalBoard } from './components/JournalBoard'
+import { LogoMark } from './components/LogoMark'
 import { PeakDetails } from './components/PeakDetails'
+import { Sheet } from './components/Sheet'
+import { SplashIntro, shouldShowSplash } from './components/SplashIntro'
 import { TabNav } from './components/TabNav'
-import { FIELD_GUIDE } from './data/fieldGuide'
 import { SLOVENIA_CENTER, SLOVENIA_PLACES } from './data/slovenia'
-import { DEFAULT_ALTITUDE, frameCountry, frameLocation, framePeak, type CameraTarget } from './lib/camera'
+import { frameCountry, frameLocation, framePeak, worldCamera, type CameraTarget } from './lib/camera'
 import { fillMissingElevations } from './lib/elevations'
 import { completedPlaceIds } from './lib/finds'
-import { countryCodeOf, distanceKm, featureBBox, featureContains, findCountryAt, loadCountries, requestLocation, toCountryOptions } from './lib/geo'
+import { countryCodeOf, distanceKm, featureBBox, findCountryAt, loadCountries, requestLocation, toCountryOptions } from './lib/geo'
 import { fetchNearbyLandforms } from './lib/landforms'
-import { overlayDurationMs } from './lib/motion'
-import { fetchCountryPlaces, localBBox, writeMergedCache } from './lib/overpass'
+import { fetchCountryPlaces, readOverpassCache, writeMergedCache } from './lib/overpass'
+import { filterPlaces, placeSubtitle, rankPlaces, visibleAtlasPlaces } from './lib/places'
 import { hikingSafety } from './lib/safety'
-import { placeMatchesSearch, searchIncludes } from './lib/search'
-import { exportStore, importStoreFile, loadStore, saveStore } from './lib/storage'
+import { searchIncludes } from './lib/search'
+import { loadStore, saveStore } from './lib/storage'
 import { fetchElevation, fetchWeather, readWeatherCache, weatherLabel } from './lib/weather'
 import { applyDossier, fetchPlaceDossier, type PlaceDossier } from './lib/wikidata'
 import type {
@@ -25,6 +27,7 @@ import type {
   CountryMark,
   CountryOption,
   Difficulty,
+  HikeLogEntry,
   HikeMark,
   Place,
   PlaceKind,
@@ -37,11 +40,6 @@ import type {
 const ROCK_FILTERS: RockType[] = ['Limestone', 'Dolomite', 'Flysch', 'Karst', 'Igneous/Metamorphic']
 const DIFFICULTY_FILTERS: Array<'All' | Difficulty> = ['All', 'Easy', 'Moderate', 'Hard', 'Unrated']
 const KIND_ORDER: PlaceKind[] = ['peak', 'summit', 'viewpoint', 'hut', 'plateau', 'valley', 'gorge', 'karst']
-const GUIDE_GROUPS = [
-  ['rocks', 'Rocks'],
-  ['mohs', 'Mohs hardness'],
-  ['karst', 'Karst and landforms'],
-] as const
 
 function formatDay(date: string) {
   const value = new Date(`${date}T12:00:00`)
@@ -50,16 +48,8 @@ function formatDay(date: string) {
     : value.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-function sloveniaCamera(): CameraTarget {
-  return { lat: SLOVENIA_CENTER.lat, lon: SLOVENIA_CENTER.lon, altitude: DEFAULT_ALTITUDE }
-}
-
-function isFallbackStatus(status: string | null): boolean {
-  if (!status) return false
-  return /Wikidata mountains|OpenStreetMap lookup|Wikidata mountains did not load|Places from OpenStreetMap\. Wikidata/i.test(status)
-}
-
 export default function App() {
+  const [splashDone, setSplashDone] = useState(() => !shouldShowSplash())
   const [view, setView] = useState<ViewId>('globe')
   const [store, setStore] = useState<AppStore>(() => loadStore())
   const [countries, setCountries] = useState<CountryCollection | null>(null)
@@ -68,13 +58,17 @@ export default function App() {
   const [countriesNonce, setCountriesNonce] = useState(0)
   const [countryOptions, setCountryOptions] = useState<CountryOption[]>([])
   const [places, setPlaces] = useState<Place[]>(SLOVENIA_PLACES)
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(SLOVENIA_PLACES[0])
+  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null)
+  const [globeMode, setGlobeMode] = useState<'world' | 'country'>('world')
+  const [countryMenuOpen, setCountryMenuOpen] = useState(false)
+  const [countryStop, setCountryStop] = useState<'half' | 'full'>('half')
+  const [countryNotesOpen, setCountryNotesOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetStop, setSheetStop] = useState<'half' | 'full'>('half')
-  const [atlasStop, setAtlasStop] = useState<'peek' | 'open'>('peek')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [countryQuery, setCountryQuery] = useState('')
   const [placeQuery, setPlaceQuery] = useState('')
+  const [showAllPeaks, setShowAllPeaks] = useState(false)
   const [difficulty, setDifficulty] = useState<string>('All')
   const [kind, setKind] = useState<string>('All')
   const [sort, setSort] = useState<PlaceSort>('elevation')
@@ -86,14 +80,9 @@ export default function App() {
   const [placesStale, setPlacesStale] = useState(false)
   const [placesLoading, setPlacesLoading] = useState(false)
   const [placesNonce, setPlacesNonce] = useState(0)
-  const [locationNote, setLocationNote] = useState(() => {
-    const initial = loadStore()
-    return initial.selectedCountry === 'SI'
-      ? 'Slovenia until you share a location.'
-      : 'Last selected country. Share a location to recenter.'
-  })
-  const [locationPromptDismissed, setLocationPromptDismissed] = useState(false)
-  const [flyTo, setFlyTo] = useState<CameraTarget>(sloveniaCamera)
+  const [locationNote, setLocationNote] = useState('Spin the globe and tap a country.')
+  const [locating, setLocating] = useState(false)
+  const [flyTo, setFlyTo] = useState<CameraTarget>(() => worldCamera())
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null)
   const [weatherError, setWeatherError] = useState<string | null>(null)
   const [weatherLoading, setWeatherLoading] = useState(false)
@@ -101,25 +90,27 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const placesRequest = useRef(0)
-  const sessionCamera = useRef<CameraTarget>(sloveniaCamera())
-  const dragStartY = useRef<number | null>(null)
-  const framedOutlines = useRef(false)
-  const sheetTimer = useRef(0)
+  const sessionCamera = useRef<CameraTarget>(worldCamera())
 
   const selectedCountry = store.selectedCountry
   const lastLocation = store.lastLocation
-  const lookupLocationKey = selectedCountry === 'SI'
-    ? ''
-    : `${lastLocation?.lat ?? ''}:${lastLocation?.lon ?? ''}`
   const countryName = countryOptions.find((item) => item.code === selectedCountry)?.name
     ?? (selectedCountry === 'SI' ? 'Slovenia' : selectedCountry)
+  const countryFocused = globeMode === 'country'
+
+  const finishSplash = useCallback(() => setSplashDone(true), [])
 
   useEffect(() => {
     const error = saveStore(store)
     setSaveError(error)
   }, [store])
 
-  useEffect(() => () => window.clearTimeout(sheetTimer.current), [])
+  useEffect(() => {
+    if (globeMode !== 'world') return
+    const sync = () => setFlyTo(worldCamera())
+    window.addEventListener('resize', sync)
+    return () => window.removeEventListener('resize', sync)
+  }, [globeMode])
 
   useEffect(() => {
     setCountriesLoading(true)
@@ -152,13 +143,18 @@ export default function App() {
         setSheetOpen(false)
         return
       }
-      if (atlasStop === 'open') setAtlasStop('peek')
+      if (countryMenuOpen) {
+        setCountryMenuOpen(false)
+        setGlobeMode('world')
+        setFlyTo(worldCamera())
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [atlasStop, drawerOpen, sheetOpen, sheetStop])
+  }, [countryMenuOpen, drawerOpen, sheetOpen, sheetStop])
 
   useEffect(() => {
+    if (!countryFocused) return
     const requestId = ++placesRequest.current
     async function loadPlaces() {
       if (selectedCountry === 'SI') {
@@ -166,7 +162,6 @@ export default function App() {
         setPlacesStatus(null)
         setPlacesStale(false)
         setPlacesLoading(false)
-        setSelectedPlace((current) => current && current.countryCode === 'SI' ? current : SLOVENIA_PLACES[0])
         const filled = await fillMissingElevations(SLOVENIA_PLACES)
         if (requestId !== placesRequest.current) return
         const elevations = new Map(filled.map((place) => [place.id, place]))
@@ -175,47 +170,32 @@ export default function App() {
           if (!match || place.elevation != null || match.elevation == null) return place
           return { ...place, elevation: match.elevation, elevationSource: 'dem' }
         }))
-        setSelectedPlace((current) => {
-          if (!current || current.countryCode !== 'SI') return current
-          const match = elevations.get(current.id)
-          if (!match || current.elevation != null || match.elevation == null) return current
-          return { ...current, elevation: match.elevation, elevationSource: 'dem' }
-        })
         return
       }
       if (!countries) {
         setPlacesLoading(!countriesError)
         if (countriesError) {
           setPlaces([])
-          setSelectedPlace(null)
           setPlacesStatus('Country outlines failed, so this country lookup cannot start. Slovenia still lists curated places.')
           setPlacesStale(false)
         }
         return
       }
-      setPlacesLoading(true)
+      const cached = readOverpassCache(selectedCountry)
+      if (cached?.length) {
+        setPlaces(rankPlaces(cached.filter((place) => place.countryCode === selectedCountry)))
+        setPlacesLoading(false)
+      } else {
+        setPlacesLoading(true)
+        setPlaces([])
+      }
       setPlacesStale(false)
-      setPlaces([])
-      setSelectedPlace(null)
-      const feature = countries.features.find((item) => countryCodeOf(item) === selectedCountry)
-      const option = countryOptions.find((item) => item.code === selectedCountry)
-      const countryBox = feature ? featureBBox(feature) : undefined
-      const userInside = Boolean(
-        lastLocation && feature && featureContains(feature, lastLocation.lon, lastLocation.lat),
-      )
-      const center = userInside && lastLocation
-        ? lastLocation
-        : (option ?? (countryBox
-          ? { lat: (countryBox.south + countryBox.north) / 2, lon: (countryBox.west + countryBox.east) / 2 }
-          : { lat: 0, lon: 0 }))
-      const bbox = countryBox ? localBBox(countryBox, center) : undefined
-      const result = await fetchCountryPlaces(selectedCountry, bbox, userInside)
+      const result = await fetchCountryPlaces(selectedCountry)
       if (requestId !== placesRequest.current) return
-      const listed = result.places.filter((place) => place.countryCode === selectedCountry)
+      const listed = rankPlaces(result.places.filter((place) => place.countryCode === selectedCountry))
       setPlaces(listed)
       setPlacesStatus(result.error)
       setPlacesStale(result.stale)
-      setSelectedPlace(listed[0] ?? null)
       setPlacesLoading(false)
       const filled = await fillMissingElevations(listed)
       if (requestId !== placesRequest.current) return
@@ -225,24 +205,10 @@ export default function App() {
         if (!match || place.elevation != null || match.elevation == null) return place
         return { ...place, elevation: match.elevation, elevationSource: 'dem' }
       }))
-      setSelectedPlace((current) => {
-        if (!current) return current
-        const match = elevations.get(current.id)
-        if (!match || current.elevation != null || match.elevation == null) return current
-        return { ...current, elevation: match.elevation, elevationSource: 'dem' }
-      })
-      if (!result.stale && filled.length) writeMergedCache(selectedCountry, filled, bbox, userInside)
+      if (!result.stale && filled.length) writeMergedCache(selectedCountry, filled)
     }
     void loadPlaces()
-  }, [selectedCountry, countries, countriesError, countryOptions, placesNonce, lookupLocationKey])
-
-  useEffect(() => {
-    if (!countries || framedOutlines.current) return
-    const feature = countries.features.find((item) => countryCodeOf(item) === selectedCountry)
-    if (!feature) return
-    framedOutlines.current = true
-    setFlyTo(frameCountry(featureBBox(feature)))
-  }, [countries, selectedCountry])
+  }, [countryFocused, selectedCountry, countries, countriesError, placesNonce])
 
   const kindFilters = useMemo(() => {
     const present = new Set(places.map((place) => place.kind))
@@ -250,13 +216,13 @@ export default function App() {
   }, [places])
 
   const filteredPlaces = useMemo(() => {
-    const next = places.filter((place) => {
-      const countryOk = place.countryCode === selectedCountry
-      const difficultyOk = difficulty === 'All' || place.difficulty === difficulty
-      const kindOk = kind === 'All' || place.kind === kind
-      const rockOk = rock === 'All' || place.source !== 'curated' || place.geology.rock === rock
-      const queryOk = placeMatchesSearch(place, placeQuery, countryName)
-      return countryOk && difficultyOk && kindOk && rockOk && queryOk
+    const next = filterPlaces(places, {
+      countryCode: selectedCountry,
+      query: placeQuery,
+      countryName,
+      kind,
+      difficulty,
+      rock,
     })
     const ranked = [...next]
     if (sort === 'name') ranked.sort((a, b) => a.name.localeCompare(b.name))
@@ -268,18 +234,17 @@ export default function App() {
     return ranked
   }, [places, difficulty, kind, rock, selectedCountry, placeQuery, countryName, sort, lastLocation])
 
-  const groupedPlaces = useMemo(() => {
-    const groups = new Map<string, Place[]>()
-    for (const place of filteredPlaces) {
-      const label = place.range || (place.source === 'curated' ? place.region : '') || countryName
-      const list = groups.get(label) ?? []
-      list.push(place)
-      groups.set(label, list)
-    }
-    return [...groups.entries()]
-  }, [filteredPlaces, countryName])
+  const atlasPlaces = useMemo(
+    () => visibleAtlasPlaces(filteredPlaces, { query: placeQuery, showAll: showAllPeaks, kind }),
+    [filteredPlaces, placeQuery, showAllPeaks, kind],
+  )
 
-  const weatherTarget = selectedPlace ?? {
+  const countryHighPoint = useMemo(() => {
+    return [...places]
+      .filter((place) => place.countryCode === selectedCountry && place.elevation != null)
+      .sort((a, b) => (b.elevation ?? -1) - (a.elevation ?? -1))[0] ?? null
+  }, [places, selectedCountry])
+  const weatherTarget = selectedPlace ?? countryHighPoint ?? {
     lat: store.lastLocation?.lat ?? SLOVENIA_CENTER.lat,
     lon: store.lastLocation?.lon ?? SLOVENIA_CENTER.lon,
     elevation: null,
@@ -292,7 +257,7 @@ export default function App() {
     async function loadWeather() {
       setWeatherLoading(true)
       setWeatherError(null)
-      let elevation = selectedPlace?.elevation ?? null
+      let elevation = selectedPlace?.elevation ?? weatherTarget.elevation ?? null
       if (elevation == null) {
         elevation = await fetchElevation(weatherTarget.lat, weatherTarget.lon)
       }
@@ -313,7 +278,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [view, selectedPlace, weatherTarget.lat, weatherTarget.lon])
+  }, [view, selectedPlace, weatherTarget.lat, weatherTarget.lon, weatherTarget.elevation])
 
   function updateStore(patch: Partial<AppStore> | ((current: AppStore) => AppStore)) {
     setStore((current) => (typeof patch === 'function' ? patch(current) : { ...current, ...patch }))
@@ -323,74 +288,68 @@ export default function App() {
     const feature = countries?.features.find((item) => countryCodeOf(item) === code)
     if (feature) return frameCountry(featureBBox(feature))
     const option = countryOptions.find((item) => item.code === code)
-    if (option) return { lat: option.lat, lon: option.lon, altitude: DEFAULT_ALTITUDE }
-    if (code === 'SI') return sloveniaCamera()
+    if (option) return { lat: option.lat, lon: option.lon, altitude: 1.05 }
     return sessionCamera.current
   }
 
-  function selectCountry(code: string) {
+  function backToWorld() {
+    setCountryMenuOpen(false)
+    setSheetOpen(false)
+    setSelectedPlace(null)
+    setGlobeMode('world')
+    setFlyTo(worldCamera())
+    setLocationNote('Spin the globe and tap a country.')
+    setShowAllPeaks(false)
+    setPlaceQuery('')
+  }
+
+  function openCountry(code: string) {
     const option = countryOptions.find((item) => item.code === code)
     updateStore({ selectedCountry: code })
     setFlyTo(cameraForCountry(code))
-    setLocationNote(`Showing ${option?.name ?? code}.`)
+    setLocationNote(`${option?.name ?? code}`)
     setPlaceQuery('')
     setKind('All')
     setDifficulty('All')
-    window.clearTimeout(sheetTimer.current)
+    setShowAllPeaks(false)
     setDrawerOpen(false)
     setSheetOpen(false)
-    setSheetStop('half')
-    setAtlasStop('peek')
+    setSelectedPlace(null)
+    if (code === 'SI') {
+      setPlaces(SLOVENIA_PLACES)
+      setPlacesStatus(null)
+      setPlacesStale(false)
+      setPlacesLoading(false)
+    } else {
+      setPlaces([])
+      setPlacesLoading(true)
+    }
+    setGlobeMode('country')
+    setCountryStop('half')
+    setCountryNotesOpen(Boolean(store.countryNotes[code]))
+    setCountryMenuOpen(true)
+    setView('globe')
   }
 
   function openPlace(place: Place) {
     setSelectedPlace(place)
     setSheetStop('half')
-    setAtlasStop('peek')
     setFlyTo(framePeak(place))
-    window.clearTimeout(sheetTimer.current)
-    const delay = overlayDurationMs(180)
-    if (delay === 0) {
-      setSheetOpen(true)
-      return
-    }
-    setSheetOpen(false)
-    sheetTimer.current = window.setTimeout(() => setSheetOpen(true), delay)
+    setCountryMenuOpen(false)
+    setSheetOpen(true)
+    setGlobeMode('country')
   }
 
   function changeView(next: ViewId) {
-    window.clearTimeout(sheetTimer.current)
-    if (next !== 'globe') setSheetOpen(false)
+    if (next === 'globe' && view === 'globe' && (countryMenuOpen || globeMode === 'country')) {
+      backToWorld()
+      return
+    }
+    if (next !== 'globe') {
+      setSheetOpen(false)
+      setCountryMenuOpen(false)
+    }
     setView(next)
-  }
-
-  function onAtlasDragStart(event: ReactPointerEvent<HTMLButtonElement>) {
-    dragStartY.current = event.clientY
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function onAtlasDragEnd(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (dragStartY.current == null) return
-    const delta = event.clientY - dragStartY.current
-    dragStartY.current = null
-    if (delta < -36) setAtlasStop('open')
-    else if (delta > 36) setAtlasStop('peek')
-    else setAtlasStop((current) => (current === 'peek' ? 'open' : 'peek'))
-  }
-
-  function onSheetDragStart(event: ReactPointerEvent<HTMLButtonElement>) {
-    dragStartY.current = event.clientY
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function onSheetDragEnd(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (dragStartY.current == null) return
-    const delta = event.clientY - dragStartY.current
-    dragStartY.current = null
-    if (delta < -36) setSheetStop('full')
-    else if (delta > 48 && sheetStop === 'half') setSheetOpen(false)
-    else if (delta > 36) setSheetStop('half')
-    else setSheetStop((current) => (current === 'half' ? 'full' : 'half'))
   }
 
   useEffect(() => {
@@ -433,6 +392,13 @@ export default function App() {
     })
   }
 
+  function setCountryNote(code: string, note: string) {
+    updateStore((current) => ({
+      ...current,
+      countryNotes: { ...current.countryNotes, [code]: note },
+    }))
+  }
+
   function markHike(place: Place, mark: HikeMark) {
     updateStore((current) => {
       const existing = current.hikes[place.id]
@@ -455,55 +421,63 @@ export default function App() {
     })
   }
 
-  function stayOnCountry() {
-    setLocationPromptDismissed(true)
-    updateStore({ locationPrompt: 'stayed' })
-    setLocationNote(`Staying on ${countryName}.`)
+  function setHikeNote(placeId: string, note: string) {
+    updateStore((current) => {
+      const hike = current.hikes[placeId]
+      if (!hike) return current
+      return { ...current, hikes: { ...current.hikes, [placeId]: { ...hike, note } } }
+    })
   }
 
   async function detectLocation() {
-    setLocationPromptDismissed(true)
+    setLocating(true)
     try {
       const coords = await requestLocation()
       updateStore({ lastLocation: coords, locationPrompt: 'granted' })
       setFlyTo(frameLocation(coords))
+      setSheetOpen(false)
+      setCountryMenuOpen(false)
       if (countries) {
         const feature = findCountryAt(countries, coords.lon, coords.lat)
         const code = feature ? countryCodeOf(feature) : null
         if (code) {
           updateStore((current) => ({ ...current, lastLocation: coords, selectedCountry: code, locationPrompt: 'granted' }))
-          setLocationNote(`Centered on your location in ${feature ? feature.properties.ADMIN : code}.`)
+          setGlobeMode('world')
+          setLocationNote(`You are in ${feature ? feature.properties.ADMIN : code}.`)
           return
         }
       }
-      setLocationNote('Location found. Country outlines were not ready, so the globe still moved to you.')
+      setGlobeMode('world')
+      setLocationNote('Moved to your location.')
     } catch (error) {
       updateStore({ locationPrompt: 'stayed' })
-      setFlyTo(cameraForCountry(selectedCountry === 'SI' ? 'SI' : selectedCountry))
-      const fallback = selectedCountry === 'SI' ? 'Slovenia' : countryName
-      setLocationNote(error instanceof Error ? `${error.message} Staying on ${fallback}.` : `Staying on ${fallback}.`)
+      setLocationNote(error instanceof Error ? error.message : 'Location is unavailable.')
+    } finally {
+      setLocating(false)
     }
   }
 
-  const visitedCount = Object.values(store.countries).filter((mark) => mark === 'visited').length
-  const completedCount = Object.values(store.hikes).filter((hike) => hike.mark === 'completed').length
+  function openHike(hike: HikeLogEntry) {
+    const live = places.find((place) => place.id === hike.placeId)
+      ?? SLOVENIA_PLACES.find((place) => place.id === hike.placeId)
+    if (live) {
+      openCountry(live.countryCode)
+      openPlace(live)
+      return
+    }
+    openCountry(hike.countryCode || selectedCountry)
+  }
+
   const safety = weather ? hikingSafety(weather) : null
-  const filteredGuide = FIELD_GUIDE.filter((entry) => {
-    const q = guideQuery.trim().toLowerCase()
-    if (!q) return true
-    return entry.title.toLowerCase().includes(q) || entry.body.toLowerCase().includes(q) || entry.keywords.some((word) => word.includes(q))
-  })
   const visibleCountries = countryOptions.filter((item) => searchIncludes(item.name, countryQuery) || searchIncludes(item.code, countryQuery))
-  const showLocationPrompt = store.locationPrompt === 'unset' && !locationPromptDismissed
   const globeOverlay = (() => {
     if (countriesLoading) return 'Loading country outlines.'
     if (countriesError) return countriesError
-    if (placesLoading && selectedCountry !== 'SI') return `Looking up peaks for ${countryName}.`
-    if (!placesLoading && selectedCountry !== 'SI' && places.length === 0) {
+    if (countryFocused && placesLoading && selectedCountry !== 'SI') return `Looking up peaks for ${countryName}.`
+    if (countryFocused && !placesLoading && selectedCountry !== 'SI' && places.length === 0) {
       return placesStatus ?? `No named peaks came back for ${countryName}.`
     }
     if (placesStale) return 'Peak lookup is unavailable. Showing the last saved list.'
-    if (isFallbackStatus(placesStatus)) return placesStatus
     return null
   })()
 
@@ -513,37 +487,30 @@ export default function App() {
     ['field', 'Field', <FieldIcon key="f" />],
   ] as const
   const completedIds = completedPlaceIds(store)
-
-  function openGuide(guideId: string) {
-    setGuideQuery('')
-    window.requestAnimationFrame(() => {
-      document.getElementById(`guide-${guideId}`)?.scrollIntoView({ block: 'center' })
-    })
-  }
+  const hiddenPeakCount = Math.max(0, filteredPlaces.length - atlasPlaces.length)
 
   return (
-    <div className="app">
+    <div className={`app${splashDone ? ' is-ready' : ''}`}>
+      {!splashDone && <SplashIntro onDone={finishSplash} />}
       <a className="skip-link" href="#main">Skip to atlas</a>
+
       <header className="topbar">
         <div className="brand">
+          <LogoMark className="brand-mark" />
           <h1>GeoPot</h1>
-          <p>Hiking, geology, and mountain weather</p>
         </div>
         <TabNav className="top-nav" view={view} items={tabItems} onChange={changeView} />
-        <button className="country-btn" type="button" onClick={() => setDrawerOpen(true)} aria-haspopup="dialog">
-          <span>{countryName}</span>
-        </button>
-      </header>
-
-      {showLocationPrompt && (
-        <div className="location-chip" role="region" aria-label="Location">
-          <p>Use a coarse location, or stay on {countryName}.</p>
-          <div className="row">
-            <button className="solid-btn" type="button" onClick={() => void detectLocation()}>Use location</button>
-            <button className="ghost-btn" type="button" onClick={stayOnCountry}>Stay</button>
-          </div>
+        <div className="top-actions">
+          {view === 'globe' && globeMode === 'country' && (
+            <button className="icon-btn glass-btn" type="button" aria-label="Back to globe" onClick={backToWorld}>
+              <WorldIcon />
+            </button>
+          )}
+          <button className="icon-btn glass-btn" type="button" aria-label="Search countries" onClick={() => setDrawerOpen(true)}>
+            <SearchIcon />
+          </button>
         </div>
-      )}
+      </header>
 
       {saveError && <div className="banner"><p>{saveError}</p></div>}
 
@@ -553,163 +520,53 @@ export default function App() {
           aria-hidden={view !== 'globe'}
           inert={view !== 'globe'}
         >
-            <Suspense fallback={<div className="globe-stage"><div className="skeleton" style={{ margin: 16 }} /></div>}>
-              <div className="globe-stage">
-                <GlobeCanvas
-                  countries={countries}
-                  places={filteredPlaces}
-                  selectedCountry={selectedCountry}
-                  selectedPlaceId={selectedPlace?.id ?? null}
-                  marks={store.countries}
-                  flyTo={flyTo}
-                  active={view === 'globe'}
-                  viewOffsetY={sheetOpen ? -88 : 0}
-                  completedIds={completedIds}
-                  onCountryClick={selectCountry}
-                  onPlaceClick={openPlace}
-                  onCameraChange={(camera) => {
-                    sessionCamera.current = camera
-                  }}
-                />
-                <p className="globe-caption">Tap a country or peak</p>
-                {globeOverlay && (
-                  <div className="globe-overlay" role="status">
-                    <p>{globeOverlay}</p>
-                  </div>
-                )}
-              </div>
-            </Suspense>
-            <aside className={`panel atlas-panel ${atlasStop === 'open' ? 'is-open' : 'is-peek'}${sheetOpen ? ' is-behind-card' : ''}`}>
-              <button
-                className="sheet-handle-btn mobile-only"
-                type="button"
-                aria-expanded={atlasStop === 'open'}
-                aria-label={atlasStop === 'open' ? 'Collapse atlas' : 'Expand atlas'}
-                onPointerDown={onAtlasDragStart}
-                onPointerUp={onAtlasDragEnd}
-              >
-                <span className="sheet-handle" />
-              </button>
-              <div className="atlas-head">
-                <div>
-                  <h2>{countryName}</h2>
-                  <p className="faint">{locationNote} · {placesLoading ? 'Loading places' : `${filteredPlaces.length} ${filteredPlaces.length === 1 ? 'place' : 'places'}`}</p>
-                </div>
-                <div className="row desktop-only">
-                  <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'visited'} onClick={() => markCountry(selectedCountry, 'visited')}>Visited</button>
-                  <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'wishlist'} onClick={() => markCountry(selectedCountry, 'wishlist')}>Wishlist</button>
-                </div>
-              </div>
-              <div className="atlas-peek-list mobile-only">
-                <button className="ghost-btn atlas-open-btn" type="button" onClick={() => setAtlasStop('open')}>
-                  Open list
-                </button>
-              </div>
-              <div className="atlas-full">
-              <div className="row mobile-only atlas-marks">
-                <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'visited'} onClick={() => markCountry(selectedCountry, 'visited')}>Visited</button>
-                <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'wishlist'} onClick={() => markCountry(selectedCountry, 'wishlist')}>Wishlist</button>
-              </div>
-              <div className="search-field">
-                <SearchIcon />
-                <input
-                  className="search"
-                  value={placeQuery}
-                  onChange={(event) => setPlaceQuery(event.target.value)}
-                  onFocus={() => setAtlasStop('open')}
-                  placeholder="Search peaks and places"
-                  aria-label="Search peaks and places"
-                />
-              </div>
-              <div className="segmented difficulty-row" role="group" aria-label="Difficulty">
-                {DIFFICULTY_FILTERS.map((item) => (
-                  <button key={item} className="chip" type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>{item}</button>
-                ))}
-              </div>
-              <div className="rock-row" role="group" aria-label="Place kind">
-                {kindFilters.map((item) => (
-                  <button key={item} className="chip" type="button" aria-pressed={kind === item} onClick={() => setKind(item)}>{item === 'All' ? 'All kinds' : item}</button>
-                ))}
-              </div>
-              <div className="segmented sort-row" role="group" aria-label="Sort places">
-                {(['elevation', 'name', ...(lastLocation ? ['nearby'] as const : [])] as PlaceSort[]).map((item) => (
-                  <button key={item} className="chip" type="button" aria-pressed={sort === item} onClick={() => setSort(item)}>
-                    {item === 'elevation' ? 'Elevation' : item === 'name' ? 'Name' : 'Nearby'}
+          <Suspense fallback={<div className="globe-stage"><div className="skeleton" /></div>}>
+            <div className="globe-stage">
+              <GlobeCanvas
+                countries={countries}
+                places={atlasPlaces}
+                selectedCountry={countryFocused ? selectedCountry : ''}
+                selectedPlaceId={selectedPlace?.id ?? null}
+                marks={store.countries}
+                flyTo={flyTo}
+                active={view === 'globe'}
+                viewOffsetY={countryMenuOpen || sheetOpen ? -48 : 0}
+                showPlaces={countryFocused && view === 'globe'}
+                completedIds={completedIds}
+                onCountryClick={openCountry}
+                onPlaceClick={openPlace}
+                onCameraChange={(camera) => {
+                  sessionCamera.current = camera
+                }}
+              />
+              {view === 'globe' && (
+                <div className="globe-hud">
+                  {countryFocused ? <p className="globe-caption">{countryName}</p> : <span />}
+                  <button
+                    className={`locate-btn${locating ? ' is-busy' : ''}`}
+                    type="button"
+                    aria-label="Go to my location"
+                    onClick={() => void detectLocation()}
+                  >
+                    <LocateIcon />
                   </button>
-                ))}
-              </div>
-              <div className="rock-row" role="group" aria-label="Rock type">
-                {['All', ...ROCK_FILTERS].map((item) => (
-                  <button key={item} className="chip" type="button" aria-pressed={rock === item} onClick={() => setRock(item)}>{item}</button>
-                ))}
-              </div>
-              {selectedCountry !== 'SI' && rock !== 'All' && (
-                <p className="status">Rock filters apply to curated geology. Lookup peaks stay listed because they have no rock type yet.</p>
-              )}
-              {placesLoading && <div className="skeleton" style={{ marginTop: 12 }} />}
-              {(placesStatus || countriesError) && (
-                <div className="status" aria-live="polite">
-                  {countriesError && <p>{countriesError}</p>}
-                  {placesStatus && <p>{placesStatus}</p>}
-                  {countriesError && (
-                    <button className="ghost-btn" type="button" onClick={() => setCountriesNonce((value) => value + 1)}>Retry outlines</button>
-                  )}
-                  {selectedCountry !== 'SI' && (places.length === 0 || placesStale) && (
-                    <button className="ghost-btn" type="button" onClick={() => setPlacesNonce((value) => value + 1)}>Retry lookup</button>
-                  )}
                 </div>
               )}
-              <div className="place-list">
-                {groupedPlaces.map(([label, group]) => (
-                  <section className="place-group" key={label}>
-                    <h3>{label}</h3>
-                    {group.map((place) => (
-                      <button
-                        key={place.id}
-                        className="place-item"
-                        type="button"
-                        aria-current={selectedPlace?.id === place.id ? 'true' : undefined}
-                        onClick={() => openPlace(place)}
-                      >
-                        <span>
-                          <strong>{place.name}</strong>
-                          <span>{place.difficulty} · {place.geology.rock} · {place.kind}</span>
-                        </span>
-                        <span className="place-elev">{place.elevation != null ? `${place.elevation} m` : '—'}</span>
-                      </button>
-                    ))}
-                  </section>
-                ))}
-                {!placesLoading && filteredPlaces.length === 0 && (
-                  <p className="muted">No places match these filters. Clear a filter or pick another country.</p>
-                )}
-              </div>
-              {selectedPlace && (
-                <div className="desktop-only desktop-details">
-                  <PeakDetails
-                    place={selectedPlace}
-                    hikeMark={store.hikes[selectedPlace.id]?.mark}
-                    countryMark={store.countries[selectedPlace.countryCode]}
-                    lastLocation={lastLocation}
-                    dossier={dossiers[selectedPlace.id]}
-                    dossierLoading={dossierLoadingId === selectedPlace.id}
-                    landformsLoading={landformsLoadingId === selectedPlace.id}
-                    onHikeMark={(mark) => markHike(selectedPlace, mark)}
-                    onOpenWeather={() => changeView('weather')}
-                  />
+              {globeOverlay && (
+                <div className="globe-overlay" role="status">
+                  <p>{globeOverlay}</p>
                 </div>
               )}
-              </div>
-            </aside>
-          </section>
+            </div>
+          </Suspense>
+        </section>
 
         {view === 'weather' && (
           <section className="weather-layout">
             <div className="panel weather-now">
-              <h2>Summit weather</h2>
+              <p className="weather-place">{selectedPlace ? selectedPlace.name : (countryHighPoint?.name ?? countryName)}</p>
               <p className="muted">
-                {selectedPlace ? selectedPlace.name : `Near ${countryName}`}
-                {weather ? ` · model elevation ${Math.round(weather.elevation)} m` : ''}
+                {weather ? `${Math.round(weather.elevation)} m` : 'Elevation-aware forecast'}
               </p>
               {weatherLoading && <div className="skeleton" />}
               {weatherError && <p className="status">{weatherError}</p>}
@@ -752,7 +609,7 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-                <h2 style={{ marginTop: 18 }}>3-day outlook</h2>
+                <h2 className="outlook-title">3-day outlook</h2>
                 <div className="outlook">
                   {weather.daily.map((day) => (
                     <div className="outlook-row" key={day.date}>
@@ -770,125 +627,180 @@ export default function App() {
         )}
 
         {view === 'field' && (
-          <section className="field-layout">
-            <FindsBoard
-              store={store}
-              countryOptions={countryOptions}
-              places={places}
-              onOpenGuide={openGuide}
-            />
-            <div className="panel">
-              <h2>Field reference</h2>
-              <div className="search-field">
-                <SearchIcon />
-                <input className="search" value={guideQuery} onChange={(event) => setGuideQuery(event.target.value)} placeholder="Search rocks, Mohs, karst terms" aria-label="Search field reference" />
-              </div>
-              {GUIDE_GROUPS.map(([group, label]) => {
-                const entries = filteredGuide.filter((entry) => entry.group === group)
-                if (!entries.length) return null
-                return (
-                  <section className="guide-group" key={group}>
-                    <h3>{label}</h3>
-                    <div className="guide-list">
-                      {entries.map((entry) => (
-                        <article className="guide-item" id={`guide-${entry.id}`} key={entry.id}>
-                          <strong>{entry.title}</strong>
-                          <p className="muted">{entry.body}</p>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                )
-              })}
-              {filteredGuide.length === 0 && <p className="muted">No cheat-sheet entries match that search.</p>}
-            </div>
-            <div className="panel">
-              <h2>My log</h2>
-              <div className="log-stats">
-                <div><b>{visitedCount}</b><span className="faint">Countries visited</span></div>
-                <div><b>{completedCount}</b><span className="faint">Peaks completed</span></div>
-              </div>
-              <div className="row">
-                <button className="solid-btn" type="button" onClick={() => exportStore(store)}>Export JSON</button>
-                <label className="ghost-btn" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  Import JSON
-                  <input
-                    type="file"
-                    accept="application/json"
-                    hidden
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      if (!file) return
-                      void importStoreFile(file)
-                        .then((next) => {
-                          setStore(next)
-                          setImportError(null)
-                        })
-                        .catch(() => setImportError('That file could not be imported. Export a GeoPot backup and try again.'))
-                    }}
-                  />
-                </label>
-              </div>
-              {importError && <p className="status">{importError}</p>}
-              <div className="log-list">
-                {Object.values(store.hikes).length === 0 && (
-                  <p className="muted">Mark a peak as Completed or Wishlist from its details. Notes stay on this device until you export them.</p>
-                )}
-                {Object.values(store.hikes).map((hike) => (
-                  <article className="log-item" key={hike.placeId}>
-                    <strong>{hike.name}</strong>
-                    <p className="faint">{hike.mark} · {hike.countryCode}</p>
-                    <textarea
-                      className="note-field"
-                      value={hike.note}
-                      placeholder="Field notes"
-                      aria-label={`Notes for ${hike.name}`}
-                      onChange={(event) => {
-                        const note = event.target.value
-                        updateStore((current) => ({
-                          ...current,
-                          hikes: {
-                            ...current.hikes,
-                            [hike.placeId]: { ...hike, note },
-                          },
-                        }))
-                      }}
-                    />
-                  </article>
-                ))}
-              </div>
-              <p className="faint">Place data © OpenStreetMap contributors. Mountain fallback © Wikidata.</p>
-            </div>
-          </section>
+          <JournalBoard
+            store={store}
+            countryOptions={countryOptions}
+            guideQuery={guideQuery}
+            importError={importError}
+            onGuideQuery={setGuideQuery}
+            onOpenCountry={openCountry}
+            onOpenHike={openHike}
+            onCountryNote={setCountryNote}
+            onHikeNote={setHikeNote}
+            onJournalNote={(note) => updateStore({ journalNote: note })}
+            onImport={setStore}
+            onImportError={setImportError}
+          />
         )}
       </main>
 
       <TabNav className="bottom-nav" view={view} items={tabItems} onChange={changeView} />
 
-      {sheetOpen && selectedPlace && (
-        <>
-          <button className="sheet-backdrop mobile-only" type="button" aria-label="Close peak details" onClick={() => setSheetOpen(false)} />
-          <div className={`sheet mobile-only ${sheetStop === 'full' ? 'is-full' : 'is-half'}`} role="dialog" aria-modal="true" aria-label={selectedPlace.name}>
-            <button
-              className="sheet-handle-btn"
-              type="button"
-              aria-expanded={sheetStop === 'full'}
-              aria-label={sheetStop === 'full' ? 'Show field card' : 'Expand dossier'}
-              onPointerDown={onSheetDragStart}
-              onPointerUp={onSheetDragEnd}
-            >
-              <span className="sheet-handle" />
-            </button>
-            <div className="sheet-top">
-              <span className="faint">{sheetStop === 'full' ? 'Peak dossier' : 'Field card'}</span>
-              <div className="row">
-                <button className="ghost-btn" type="button" onClick={() => setSheetStop(sheetStop === 'full' ? 'half' : 'full')}>
-                  {sheetStop === 'full' ? 'Field card' : 'Full dossier'}
-                </button>
-                <button className="icon-btn" type="button" aria-label="Close peak details" onClick={() => setSheetOpen(false)}>
-                  <CloseIcon />
-                </button>
+      <Sheet
+        open={countryMenuOpen && view === 'globe'}
+        title={countryName}
+        stop={countryStop}
+        onClose={backToWorld}
+        onStopChange={setCountryStop}
+      >
+        <div className="sheet-top">
+          <button className="icon-btn" type="button" aria-label="Back to globe" onClick={backToWorld}>
+            <BackIcon />
+          </button>
+          <div className="sheet-title">
+            <h2 id="country-sheet-title">{countryName}</h2>
+            <p className="faint">{placesLoading ? 'Loading peaks' : `${atlasPlaces.length} notable ${atlasPlaces.length === 1 ? 'place' : 'places'}`}</p>
+          </div>
+          <button className="icon-btn" type="button" aria-label="Close country menu" onClick={backToWorld}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="row country-marks">
+          <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'visited'} onClick={() => markCountry(selectedCountry, 'visited')}>Visited</button>
+          <button className="chip" type="button" aria-pressed={store.countries[selectedCountry] === 'wishlist'} onClick={() => markCountry(selectedCountry, 'wishlist')}>Wishlist</button>
+          <button className="chip" type="button" onClick={() => changeView('weather')}>Weather</button>
+        </div>
+        <div className="ios-group country-note-group">
+          <button className="ios-row" type="button" onClick={() => setCountryNotesOpen((value) => !value)}>
+            <span>
+              <strong>Notes</strong>
+              <em>{(store.countryNotes[selectedCountry] ?? '').trim() || `Add a note for ${countryName}`}</em>
+            </span>
+          </button>
+          {countryNotesOpen && (
+            <div className="ios-editor">
+              <textarea
+                className="note-field"
+                value={store.countryNotes[selectedCountry] ?? ''}
+                placeholder={`Notes on ${countryName}`}
+                aria-label={`Notes for ${countryName}`}
+                onChange={(event) => setCountryNote(selectedCountry, event.target.value)}
+              />
+            </div>
+          )}
+        </div>
+        <div className="search-field">
+          <SearchIcon />
+          <input
+            className="search"
+            value={placeQuery}
+            onChange={(event) => {
+              setPlaceQuery(event.target.value)
+              setCountryStop('full')
+            }}
+            placeholder="Search peaks"
+            aria-label="Search peaks"
+          />
+        </div>
+        {countryStop === 'full' && (
+          <>
+            <div className="segmented difficulty-row" role="group" aria-label="Difficulty">
+              {DIFFICULTY_FILTERS.map((item) => (
+                <button key={item} className="chip" type="button" aria-pressed={difficulty === item} onClick={() => setDifficulty(item)}>{item}</button>
+              ))}
+            </div>
+            <div className="rock-row" role="group" aria-label="Place kind">
+              {kindFilters.map((item) => (
+                <button key={item} className="chip" type="button" aria-pressed={kind === item} onClick={() => setKind(item)}>{item === 'All' ? 'All kinds' : item}</button>
+              ))}
+            </div>
+            {selectedCountry === 'SI' && (
+              <div className="rock-row" role="group" aria-label="Rock type">
+                {['All', ...ROCK_FILTERS].map((item) => (
+                  <button key={item} className="chip" type="button" aria-pressed={rock === item} onClick={() => setRock(item)}>{item}</button>
+                ))}
               </div>
+            )}
+            <div className="segmented sort-row" role="group" aria-label="Sort places">
+              {(['elevation', 'name', ...(lastLocation ? ['nearby'] as const : [])] as PlaceSort[]).map((item) => (
+                <button key={item} className="chip" type="button" aria-pressed={sort === item} onClick={() => setSort(item)}>
+                  {item === 'elevation' ? 'Highest' : item === 'name' ? 'Name' : 'Nearby'}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {placesLoading && <div className="skeleton" />}
+        {(placesStatus || countriesError) && countryFocused && selectedCountry !== 'SI' && (places.length === 0 || placesStale || countriesError) && (
+          <div className="status" aria-live="polite">
+            {countriesError && <p>{countriesError}</p>}
+            {placesStatus && selectedCountry !== 'SI' && (places.length === 0 || placesStale) && <p>{placesStatus}</p>}
+            {countriesError && (
+              <button className="ghost-btn" type="button" onClick={() => setCountriesNonce((value) => value + 1)}>Retry outlines</button>
+            )}
+            {selectedCountry !== 'SI' && (places.length === 0 || placesStale) && (
+              <button className="ghost-btn" type="button" onClick={() => setPlacesNonce((value) => value + 1)}>Retry lookup</button>
+            )}
+          </div>
+        )}
+        <div className="place-list">
+          {atlasPlaces.map((place) => (
+            <button
+              key={place.id}
+              className="place-item"
+              type="button"
+              aria-current={selectedPlace?.id === place.id ? 'true' : undefined}
+              onClick={() => openPlace(place)}
+            >
+              <span>
+                <strong>{place.name}</strong>
+                <span>{placeSubtitle(place)}</span>
+              </span>
+              <span className="place-elev">{place.elevation != null ? `${place.elevation} m` : '—'}</span>
+            </button>
+          ))}
+          {!placesLoading && atlasPlaces.length === 0 && (
+            <p className="muted">No notable peaks match. Search, or show more places.</p>
+          )}
+        </div>
+        {hiddenPeakCount > 0 && !showAllPeaks && !placeQuery && (
+          <button className="ghost-btn show-more" type="button" onClick={() => { setShowAllPeaks(true); setCountryStop('full') }}>
+            Show {hiddenPeakCount} more
+          </button>
+        )}
+        <p className="faint sheet-hint">Swipe down to return to the globe.</p>
+      </Sheet>
+
+      <Sheet
+        open={sheetOpen && Boolean(selectedPlace) && view === 'globe'}
+        title={selectedPlace?.name ?? 'Peak'}
+        stop={sheetStop}
+        onClose={() => {
+          setSheetOpen(false)
+          setCountryMenuOpen(true)
+          if (selectedCountry) setFlyTo(cameraForCountry(selectedCountry))
+        }}
+        onStopChange={setSheetStop}
+      >
+        {selectedPlace && (
+          <>
+            <div className="sheet-top">
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label="Back to country"
+                onClick={() => {
+                  setSheetOpen(false)
+                  setCountryMenuOpen(true)
+                  setFlyTo(cameraForCountry(selectedCountry))
+                }}
+              >
+                <BackIcon />
+              </button>
+              <span className="faint">{sheetStop === 'full' ? 'Peak dossier' : 'Field card'}</span>
+              <button className="icon-btn" type="button" aria-label="Close peak details" onClick={() => setSheetOpen(false)}>
+                <CloseIcon />
+              </button>
             </div>
             <PeakDetails
               place={selectedPlace}
@@ -902,9 +814,43 @@ export default function App() {
               onHikeMark={(mark) => markHike(selectedPlace, mark)}
               onOpenWeather={() => changeView('weather')}
             />
-          </div>
-        </>
-      )}
+            <textarea
+              className="note-field"
+              value={store.hikes[selectedPlace.id]?.note ?? ''}
+              placeholder="Peak notes"
+              aria-label={`Notes for ${selectedPlace.name}`}
+              onChange={(event) => {
+                const note = event.target.value
+                updateStore((current) => {
+                  const existing = current.hikes[selectedPlace.id]
+                  if (!existing) {
+                    return {
+                      ...current,
+                      hikes: {
+                        ...current.hikes,
+                        [selectedPlace.id]: {
+                          placeId: selectedPlace.id,
+                          name: selectedPlace.name,
+                          countryCode: selectedPlace.countryCode,
+                          mark: 'wishlist',
+                          note,
+                          updatedAt: new Date().toISOString(),
+                          elevation: selectedPlace.elevation,
+                          source: selectedPlace.source,
+                        },
+                      },
+                    }
+                  }
+                  return {
+                    ...current,
+                    hikes: { ...current.hikes, [selectedPlace.id]: { ...existing, note } },
+                  }
+                })
+              }}
+            />
+          </>
+        )}
+      </Sheet>
 
       {drawerOpen && (
         <div className="drawer">
@@ -926,8 +872,8 @@ export default function App() {
                   key={item.code}
                   className="country-item"
                   type="button"
-                  aria-current={item.code === selectedCountry ? 'true' : undefined}
-                  onClick={() => selectCountry(item.code)}
+                  aria-current={item.code === selectedCountry && countryFocused ? 'true' : undefined}
+                  onClick={() => openCountry(item.code)}
                 >
                   <strong>{item.name}</strong>
                   <div className="faint">{item.code}{store.countries[item.code] ? ` · ${store.countries[item.code]}` : ''}</div>
@@ -937,6 +883,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <p className="sr-only" aria-live="polite">{locationNote}</p>
     </div>
   )
 }

@@ -14,9 +14,25 @@ export interface CountryBBox {
   east: number
 }
 
-export const PEAK_ALTITUDE = 0.15
-export const LOCATION_ALTITUDE = 0.28
-export const DEFAULT_ALTITUDE = 0.2
+export const PEAK_ALTITUDE = 0.22
+export const LOCATION_ALTITUDE = 0.55
+export const COUNTRY_ALTITUDE = 0.95
+export const WORLD_ALTITUDE = 2.85
+export const DEFAULT_ALTITUDE = WORLD_ALTITUDE
+
+export function worldAltitude(width: number, height: number): number {
+  const portrait = height >= width
+  const limbPx = portrait ? width * 0.56 : height * 0.43
+  const k = (limbPx / (Math.max(height, 1) / 2)) * Math.tan(25 * Math.PI / 180)
+  const altitude = 1 / Math.sin(Math.atan(k)) - 1
+  return Math.min(3.6, Math.max(1.55, altitude))
+}
+
+export function worldCamera(size?: { width: number; height: number }): CameraTarget {
+  const width = size?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 390)
+  const height = size?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 844)
+  return { lat: 28, lon: 14, altitude: worldAltitude(width, height) }
+}
 
 export function bboxCenter(bbox: CountryBBox): { lat: number; lon: number } {
   return {
@@ -31,7 +47,7 @@ export function altitudeForCountry(bbox: CountryBBox): number {
   const midLat = ((bbox.south + bbox.north) / 2) * (Math.PI / 180)
   const lonAdjusted = lonSpan * Math.max(0.25, Math.cos(midLat))
   const span = Math.max(latSpan, lonAdjusted)
-  return Math.min(2.2, Math.max(0.16, span * 0.09))
+  return Math.min(2.15, Math.max(1.28, span * 0.2))
 }
 
 export function frameCountry(bbox: CountryBBox): CameraTarget {
@@ -52,5 +68,5 @@ export function flyDurationMs(from: CameraTarget | null, to: CameraTarget): numb
   if (!from) return 800
   const km = distanceKm({ lat: from.lat, lon: from.lon }, { lat: to.lat, lon: to.lon })
   const altitudeDelta = Math.abs(from.altitude - to.altitude) * 700
-  return Math.round(Math.min(1400, Math.max(420, 360 + km * 0.11 + altitudeDelta)))
+  return Math.round(Math.min(1800, Math.max(520, 420 + km * 0.12 + altitudeDelta)))
 }
