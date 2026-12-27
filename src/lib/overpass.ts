@@ -12,7 +12,7 @@ const ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ]
 
-const CACHE_PREFIX = 'geopot.overpass.v2.'
+const CACHE_PREFIX = 'geopot.overpass.v3.'
 
 export interface OverpassElement {
   type: string
@@ -164,8 +164,13 @@ function scopeFor(countryCode: string, bbox?: PlaceBBox): { areaLine: string; sc
   if (bbox) {
     return { areaLine: '', scope: `(${bbox.south},${bbox.west},${bbox.north},${bbox.east})` }
   }
+  const codes = countryCode === 'RS' ? ['RS', 'XK'] : [countryCode]
+  const areas = codes
+    .map((code, index) => `area["ISO3166-1"="${code}"][admin_level=2]->.country${index};`)
+    .join('\n')
+  const union = codes.map((_, index) => `.country${index};`).join('\n  ')
   return {
-    areaLine: `area["ISO3166-1"="${countryCode}"][admin_level=2]->.country;\n`,
+    areaLine: `${areas}\n(${union})->.country;\n`,
     scope: '(area.country)',
   }
 }

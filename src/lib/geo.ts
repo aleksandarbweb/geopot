@@ -5,6 +5,16 @@ const A3_TO_A2: Record<string, string> = {
   NOR: 'NO',
 }
 
+const COUNTRY_CODE_ALIASES: Record<string, string> = {
+  XK: 'RS',
+  KV: 'RS',
+  KO: 'RS',
+}
+
+export function canonicalCountryCode(code: string): string {
+  return COUNTRY_CODE_ALIASES[code] ?? code
+}
+
 export function distanceKm(
   from: { lat: number; lon: number },
   to: { lat: number; lon: number },
@@ -22,14 +32,17 @@ export function countryCodeOf(feature: CountryFeature): string | null {
   const props = feature.properties
   const candidates = [props.ISO_A2, props.WB_A2, props.ISO_A2_EH]
   for (const value of candidates) {
-    if (typeof value === 'string' && value !== '-99' && value.length === 2) return value
+    if (typeof value === 'string' && value !== '-99' && value.length === 2) return canonicalCountryCode(value)
   }
   const a3 = props.ADM0_A3
   if (typeof a3 === 'string' && A3_TO_A2[a3]) return A3_TO_A2[a3]
+  if (props.ADMIN === 'Kosovo' || props.NAME === 'Kosovo' || a3 === 'KOS') return 'RS'
   return null
 }
 
 export function countryNameOf(feature: CountryFeature): string {
+  const name = feature.properties.NAME
+  if (typeof name === 'string' && name) return name
   const admin = feature.properties.ADMIN
   return typeof admin === 'string' ? admin : 'Unknown'
 }
@@ -114,16 +127,60 @@ export function toCountryOptions(collection: CountryCollection): CountryOption[]
       const code = countryCodeOf(feature)
       if (!code) return null
       const center = centroidOf(feature)
-      return { code, name: countryNameOf(feature), lat: center.lat, lon: center.lon }
+      return { code: canonicalCountryCode(code), name: countryNameOf(feature), lat: center.lat, lon: center.lon }
     })
     .filter((item): item is CountryOption => item !== null)
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+function polygonsOf(feature: CountryFeature): number[][][][] {
+  if (feature.geometry.type === 'Polygon') {
+    return [feature.geometry.coordinates as number[][][]]
+  }
+  return feature.geometry.coordinates as number[][][][]
+}
+
+function mergeKosovoIntoSerbia(collection: CountryCollection): CountryCollection {
+  const serbia = collection.features.find((feature) => (
+    feature.properties.ISO_A2 === 'RS' || feature.properties.ADM0_A3 === 'SRB' || feature.properties.ADMIN === 'Republic of Serbia'
+  ))
+  const kosovo = collection.features.find((feature) => (
+    feature.properties.ADMIN === 'Kosovo'
+    || feature.properties.NAME === 'Kosovo'
+    || feature.properties.ADM0_A3 === 'KOS'
+    || feature.properties.ISO_A2 === 'XK'
+  ))
+  if (!serbia || !kosovo) return collection
+
+  const merged: CountryFeature = {
+    ...serbia,
+    properties: {
+      ...serbia.properties,
+      ADMIN: 'Serbia',
+      NAME: 'Serbia',
+      NAME_LONG: 'Serbia',
+      ISO_A2: 'RS',
+    },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [...polygonsOf(serbia), ...polygonsOf(kosovo)],
+    },
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features: collection.features.flatMap((feature) => {
+      if (feature === kosovo) return []
+      if (feature === serbia) return [merged]
+      return [feature]
+    }),
+  }
+}
+
 export async function loadCountries(): Promise<CountryCollection> {
   const response = await fetch('/data/ne_110m_admin_0_countries.geojson')
   if (!response.ok) throw new Error('Could not load country outlines.')
-  return (await response.json()) as CountryCollection
+  return mergeKosovoIntoSerbia((await response.json()) as CountryCollection)
 }
 
 export function requestLocation(): Promise<{ lat: number; lon: number }> {

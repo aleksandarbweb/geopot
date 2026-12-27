@@ -1,4 +1,5 @@
 import type { AppStore, CountryMark, HikeLogEntry, HikeMark, LocationPrompt, Place, RockType } from '../types'
+import { canonicalCountryCode } from './geo'
 
 const KEY = 'geopot.store.v1'
 
@@ -48,7 +49,7 @@ function parseNotes(raw: unknown): Record<string, string> {
   const notes: Record<string, string> = {}
   if (!raw || typeof raw !== 'object') return notes
   for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === 'string' && value.trim()) notes[key] = value
+    if (typeof value === 'string' && value.trim()) notes[canonicalCountryCode(key)] = value
   }
   return notes
 }
@@ -59,7 +60,7 @@ export function parseStore(raw: unknown): AppStore {
   const countries: Record<string, CountryMark> = {}
   if (data.countries && typeof data.countries === 'object') {
     for (const [code, mark] of Object.entries(data.countries)) {
-      if (isMark(mark)) countries[code] = mark
+      if (isMark(mark)) countries[canonicalCountryCode(code)] = mark
     }
   }
   const hikes: Record<string, HikeLogEntry> = {}
@@ -71,7 +72,7 @@ export function parseStore(raw: unknown): AppStore {
       hikes[id] = {
         placeId: hike.placeId,
         name: hike.name,
-        countryCode: hike.countryCode ?? '',
+        countryCode: canonicalCountryCode(hike.countryCode ?? ''),
         mark: hike.mark,
         note: typeof hike.note === 'string' ? hike.note : '',
         updatedAt: hike.updatedAt ?? new Date().toISOString(),
@@ -83,7 +84,7 @@ export function parseStore(raw: unknown): AppStore {
   }
   return {
     version: 3,
-    selectedCountry: typeof data.selectedCountry === 'string' ? data.selectedCountry : 'SI',
+    selectedCountry: typeof data.selectedCountry === 'string' ? canonicalCountryCode(data.selectedCountry) : 'SI',
     countries,
     hikes,
     lastLocation:

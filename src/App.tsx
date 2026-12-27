@@ -12,7 +12,7 @@ import { SLOVENIA_CENTER, SLOVENIA_PLACES } from './data/slovenia'
 import { frameCountry, frameLocation, framePeak, worldCamera, type CameraTarget } from './lib/camera'
 import { fillMissingElevations } from './lib/elevations'
 import { completedPlaceIds } from './lib/finds'
-import { countryCodeOf, distanceKm, featureBBox, findCountryAt, loadCountries, requestLocation, toCountryOptions } from './lib/geo'
+import { canonicalCountryCode, countryCodeOf, distanceKm, featureBBox, findCountryAt, loadCountries, requestLocation, toCountryOptions } from './lib/geo'
 import { fetchNearbyLandforms } from './lib/landforms'
 import { fetchCountryPlaces, readOverpassCache, writeMergedCache } from './lib/overpass'
 import { filterPlaces, placeSubtitle, rankPlaces, visibleAtlasPlaces } from './lib/places'
@@ -50,6 +50,7 @@ function formatDay(date: string) {
 
 export default function App() {
   const [splashDone, setSplashDone] = useState(() => !shouldShowSplash())
+  const [globeShown, setGlobeShown] = useState(() => !shouldShowSplash())
   const [view, setView] = useState<ViewId>('globe')
   const [store, setStore] = useState<AppStore>(() => loadStore())
   const [countries, setCountries] = useState<CountryCollection | null>(null)
@@ -98,12 +99,26 @@ export default function App() {
     ?? (selectedCountry === 'SI' ? 'Slovenia' : selectedCountry)
   const countryFocused = globeMode === 'country'
 
-  const finishSplash = useCallback(() => setSplashDone(true), [])
+  const finishSplash = useCallback(() => {
+    setGlobeShown(true)
+    setSplashDone(true)
+  }, [])
+  const showGlobe = useCallback(() => setGlobeShown(true), [])
+  const holdGlobe = useCallback(() => setGlobeShown(false), [])
 
   useEffect(() => {
     const error = saveStore(store)
     setSaveError(error)
   }, [store])
+
+  useEffect(() => {
+    if (splashDone) return
+    void import('./components/GlobeCanvas')
+    const earth = new Image()
+    earth.src = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg'
+    const bump = new Image()
+    bump.src = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png'
+  }, [splashDone])
 
   useEffect(() => {
     if (globeMode !== 'world') return
@@ -304,6 +319,7 @@ export default function App() {
   }
 
   function openCountry(code: string) {
+    code = canonicalCountryCode(code)
     const option = countryOptions.find((item) => item.code === code)
     updateStore({ selectedCountry: code })
     setFlyTo(cameraForCountry(code))
@@ -469,7 +485,11 @@ export default function App() {
   }
 
   const safety = weather ? hikingSafety(weather) : null
-  const visibleCountries = countryOptions.filter((item) => searchIncludes(item.name, countryQuery) || searchIncludes(item.code, countryQuery))
+  const visibleCountries = countryOptions.filter((item) => (
+    searchIncludes(item.name, countryQuery)
+    || searchIncludes(item.code, countryQuery)
+    || (item.code === 'RS' && searchIncludes('Kosovo', countryQuery))
+  ))
   const globeOverlay = (() => {
     if (countriesLoading) return 'Loading country outlines.'
     if (countriesError) return countriesError
@@ -491,7 +511,7 @@ export default function App() {
 
   return (
     <div className={`app${splashDone ? ' is-ready' : ''}`}>
-      {!splashDone && <SplashIntro onDone={finishSplash} />}
+      {!splashDone && <SplashIntro onDone={finishSplash} onShow={showGlobe} onHold={holdGlobe} />}
       <a className="skip-link" href="#main">Skip to atlas</a>
 
       <header className="topbar">
@@ -521,7 +541,7 @@ export default function App() {
           inert={view !== 'globe'}
         >
           <Suspense fallback={<div className="globe-stage"><div className="skeleton" /></div>}>
-            <div className="globe-stage">
+            <div className="globe-stage" data-countries-ready={countriesLoading ? 'false' : 'true'}>
               <GlobeCanvas
                 countries={countries}
                 places={atlasPlaces}
@@ -529,7 +549,7 @@ export default function App() {
                 selectedPlaceId={selectedPlace?.id ?? null}
                 marks={store.countries}
                 flyTo={flyTo}
-                active={view === 'globe'}
+                active={view === 'globe' && globeShown}
                 viewOffsetY={countryMenuOpen || sheetOpen ? -48 : 0}
                 showPlaces={countryFocused && view === 'globe'}
                 completedIds={completedIds}

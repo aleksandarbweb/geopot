@@ -108,8 +108,10 @@ async function sparql(query: string, timeoutMs: number): Promise<SparqlBinding[]
 export async function fetchWikidataPeaks(countryCode: string): Promise<Place[]> {
   if (!/^[A-Z]{2}$/.test(countryCode)) return []
 
+  const codes = countryCode === 'RS' ? ['RS', 'XK'] : [countryCode]
+  const countryMatch = codes.map((code) => `{ ?country wdt:P297 "${code}". }`).join(' UNION ')
   const query = `SELECT ?item ?itemLabel ?itemDescription ?coord ?ele WHERE {
-  ?country wdt:P297 "${countryCode}".
+  ${countryMatch}
   ?item wdt:P31 wd:Q8502;
         wdt:P17 ?country;
         wdt:P625 ?coord.

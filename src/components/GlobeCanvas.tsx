@@ -88,6 +88,8 @@ export function GlobeCanvas({
   const nameplateRef = useRef<HTMLDivElement>(null)
   const lastCamera = useRef<CameraTarget | null>(null)
   const mountedRef = useRef(false)
+  const activeRef = useRef(active)
+  activeRef.current = active
   const onCameraChangeRef = useRef(onCameraChange)
   useEffect(() => {
     onCameraChangeRef.current = onCameraChange
@@ -134,7 +136,7 @@ export function GlobeCanvas({
       lastCamera.current = { lat: pov.lat, lon: pov.lng, altitude: pov.altitude }
       globe.pauseAnimation()
     }
-  }, [active, globeReady])
+  }, [active, globeReady, countries])
 
   useEffect(() => {
     if (!flyTo || !globeReady) return
@@ -270,6 +272,7 @@ export function GlobeCanvas({
         ref={globeRef}
         width={size.width}
         height={size.height}
+        animateIn={false}
         globeOffset={[0, viewOffsetY]}
         onGlobeReady={() => {
           const globe = globeRef.current
@@ -279,7 +282,10 @@ export function GlobeCanvas({
                 light.intensity = Math.max(Number(light.intensity) || 0, 1.35)
               }
             }
-            if (!active) globe.pauseAnimation()
+            const renderer = globe.renderer()
+            const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
+            if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
+            if (!activeRef.current) globe.pauseAnimation()
             else if (flyTo) globe.pointOfView({ lat: flyTo.lat, lng: flyTo.lon, altitude: flyTo.altitude }, 0)
           }
           window.requestAnimationFrame(() => {
@@ -307,7 +313,7 @@ export function GlobeCanvas({
             : 'rgba(244, 241, 234, 0.22)'
         )}
         polygonAltitude={(feat) => (countryCodeOf(feat as CountryFeature) === selectedCountry ? 0.014 : 0.007)}
-        polygonsTransitionDuration={reducedMotion ? 0 : 300}
+        polygonsTransitionDuration={reducedMotion || !active ? 0 : 300}
         onPolygonClick={(feat) => {
           const code = countryCodeOf(feat as CountryFeature)
           if (code) onCountryClick(code)

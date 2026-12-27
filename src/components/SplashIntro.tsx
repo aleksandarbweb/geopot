@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import logoSvg from '../assets/logo-mark.svg?raw'
@@ -7,6 +7,8 @@ import { LogoMark } from './LogoMark'
 
 interface SplashIntroProps {
   onDone: () => void
+  onShow?: () => void
+  onHold?: () => void
 }
 
 export function shouldShowSplash() {
@@ -30,12 +32,8 @@ function clamp01(value: number) {
   return Math.min(1, Math.max(0, value))
 }
 
-function inOutCubic(t: number) {
-  return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2
-}
-
-function outCubic(t: number) {
-  return 1 - (1 - t) ** 3
+function smootherstep(t: number) {
+  return t * t * t * (t * (t * 6 - 15) + 10)
 }
 
 function range(now: number, start: number, end: number) {
@@ -43,180 +41,319 @@ function range(now: number, start: number, end: number) {
 }
 
 function fitForView(camera: THREE.PerspectiveCamera, rawSize: THREE.Vector3) {
-  const distance = camera.position.z
+  const distance = 7.4
   const visibleHeight = 2 * distance * Math.tan((camera.fov * Math.PI) / 360)
-  const visibleWidth = visibleHeight * camera.aspect
-  const target = Math.min(visibleWidth, visibleHeight) * 0.52
+  const holdPx = Math.min(Math.min(window.innerWidth, window.innerHeight) * 0.544, 280)
+  const markPx = holdPx * (117.52 / 128)
+  const target = markPx * (visibleHeight / Math.max(window.innerHeight, 1))
   return target / Math.max(rawSize.x, rawSize.y, 1)
 }
 
-export function SplashIntro({ onDone }: SplashIntroProps) {
+function globeBootReady() {
+  return document.querySelector('[data-globe-ready="true"]') != null
+    && document.querySelector('[data-countries-ready="true"]') != null
+}
+
+function globeIsActive() {
+  return document.querySelector('[data-globe-active="true"]') != null
+}
+
+export function SplashIntro({ onDone, onShow, onHold }: SplashIntroProps) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [leaving, setLeaving] = useState(false)
+  const onDoneRef = useRef(onDone)
+  const onShowRef = useRef(onShow)
+  const onHoldRef = useRef(onHold)
   const reduced = prefersReducedMotion()
 
+  onDoneRef.current = onDone
+  onShowRef.current = onShow
+  onHoldRef.current = onHold
+
   useEffect(() => {
-    const done = () => {
-      markSplashSeen()
-      onDone()
+    const root = rootRef.current
+    let disposed = false
+    let finished = false
+    let frame = 0
+    let holdTimer = 0
+    let leaveTimer = 0
+    let failsafeTimer = 0
+    let renderer: THREE.WebGLRenderer | null = null
+    let scene: THREE.Scene | null = null
+    const bootStarted = performance.now()
+
+    const beginLeave = () => {
+      if (disposed) return
+      root?.classList.add('is-leaving')
+      leaveTimer = window.setTimeout(() => {
+        if (!disposed) onDoneRef.current()
+      }, 420)
     }
 
+    const afterGlobeFrame = (then: () => void) => {
+      const deadline = performance.now() + 2200
+      const step = () => {
+        if (disposed) return
+        if (globeIsActive() || performance.now() > deadline) {
+          frame = window.requestAnimationFrame(() => {
+            frame = window.requestAnimationFrame(then)
+          })
+          return
+        }
+        frame = window.requestAnimationFrame(step)
+      }
+      frame = window.requestAnimationFrame(step)
+    }
+
+    const finish = () => {
+      if (finished || disposed) return
+      finished = true
+      markSplashSeen()
+      beginLeave()
+      onShowRef.current?.()
+    }
+
+    const warmGlobe = (then: () => void) => {
+      onShowRef.current?.()
+      afterGlobeFrame(() => {
+        if (disposed || finished) return
+        onHoldRef.current?.()
+        frame = window.requestAnimationFrame(then)
+      })
+    }
+
+    const waitForBoot = (then: () => void, limitMs: number) => {
+      const step = () => {
+        if (disposed || finished) return
+        if (globeBootReady() || performance.now() - bootStarted > limitMs) {
+          then()
+          return
+        }
+        frame = window.requestAnimationFrame(step)
+      }
+      frame = window.requestAnimationFrame(step)
+    }
+
+    failsafeTimer = window.setTimeout(() => {
+      if (!disposed && !finished) finish()
+    }, 9000)
+
     if (reduced) {
-      const timer = window.setTimeout(() => {
-        setLeaving(true)
-        window.setTimeout(done, 200)
-      }, 350)
-      return () => window.clearTimeout(timer)
+      waitForBoot(() => {
+        warmGlobe(() => {
+          holdTimer = window.setTimeout(finish, 80)
+        })
+      }, 4200)
+      return () => {
+        disposed = true
+        finished = true
+        window.cancelAnimationFrame(frame)
+        window.clearTimeout(holdTimer)
+        window.clearTimeout(leaveTimer)
+        window.clearTimeout(failsafeTimer)
+      }
     }
 
     const canvas = canvasRef.current
-    if (!canvas) {
-      done()
-      return
+    if (!canvas || !root) {
+      finish()
+      return () => {
+        disposed = true
+        finished = true
+        window.cancelAnimationFrame(frame)
+        window.clearTimeout(holdTimer)
+        window.clearTimeout(leaveTimer)
+        window.clearTimeout(failsafeTimer)
+      }
     }
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.setClearColor(0x0b0f17, 1)
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: window.devicePixelRatio < 2,
+        alpha: false,
+        powerPreference: 'high-performance',
+        stencil: false,
+        depth: true,
+      })
+    } catch {
+      holdTimer = window.setTimeout(finish, 420)
+      return () => {
+        disposed = true
+        finished = true
+        window.cancelAnimationFrame(frame)
+        window.clearTimeout(holdTimer)
+        window.clearTimeout(leaveTimer)
+        window.clearTimeout(failsafeTimer)
+      }
+    }
 
-    const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+    renderer.setClearColor(0x0b0f17, 1)
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+
+    scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40)
     camera.position.set(0, 0.06, 7.4)
 
-    scene.add(new THREE.AmbientLight(0xf4f1ea, 0.72))
-    const key = new THREE.DirectionalLight(0xffe2b0, 1.9)
+    scene.add(new THREE.AmbientLight(0xf4f1ea, 0.78))
+    const key = new THREE.DirectionalLight(0xffe2b0, 1.7)
     key.position.set(-2.4, 3.1, 4.4)
     scene.add(key)
-    const fill = new THREE.DirectionalLight(0x8fa3c4, 0.38)
+    const fill = new THREE.DirectionalLight(0x8fa3c4, 0.32)
     fill.position.set(3.2, -0.6, 2.2)
     scene.add(fill)
-    const rim = new THREE.DirectionalLight(0xd4a359, 0.28)
-    rim.position.set(0.4, 1.2, -3)
-    scene.add(rim)
 
     const pivot = new THREE.Group()
     const group = new THREE.Group()
     pivot.add(group)
     scene.add(pivot)
 
-    const loader = new SVGLoader()
-    const parsed = loader.parse(logoSvg)
     const beds: THREE.Mesh[] = []
-    let wall: THREE.Mesh | null = null
-
-    parsed.paths.forEach((path, index) => {
-      const shapes = path.toShapes()
-      const color = index === 0 ? 0xd4a359 : 0xf0d7a4
-      for (const shape of shapes) {
-        const geometry = new THREE.ExtrudeGeometry(shape, {
-          depth: 9,
-          bevelEnabled: true,
-          bevelThickness: 0.5,
-          bevelSize: 0.3,
-          bevelSegments: 3,
-          curveSegments: 28,
-        })
-        const material = new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.42,
-          metalness: 0.22,
-          side: THREE.DoubleSide,
-        })
-        const mesh = new THREE.Mesh(geometry, material)
-        group.add(mesh)
-        if (index === 0) wall = mesh
-        else beds.push(mesh)
-      }
-    })
-
-    const rawSize = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3())
+    let rawSize = new THREE.Vector3(1, 1, 1)
     let fit = 1
+    let liftNow = 0
+    let started = 0
+    let built = false
 
     const placeMark = () => {
       group.position.set(0, 0, 0)
       group.scale.set(1, 1, 1)
       fit = fitForView(camera, rawSize)
-      group.scale.set(fit, -fit, fit)
+      group.scale.set(fit, -fit, fit * (0.18 + liftNow * 0.82))
       const fitted = new THREE.Box3().setFromObject(group)
       group.position.sub(fitted.getCenter(new THREE.Vector3()))
     }
 
     const resize = () => {
+      if (!renderer) return
       const width = window.innerWidth
       const height = window.innerHeight
       renderer.setSize(width, height, false)
       camera.aspect = width / Math.max(height, 1)
       camera.updateProjectionMatrix()
-      placeMark()
-    }
-    resize()
-    window.addEventListener('resize', resize)
-
-    const started = performance.now()
-    let frame = 0
-    let finished = false
-
-    const finish = () => {
-      if (finished) return
-      finished = true
-      markSplashSeen()
-      setLeaving(true)
-      window.setTimeout(onDone, 420)
+      if (built) {
+        placeMark()
+        if (!started) renderStill()
+      }
     }
 
-    const tick = (now: number) => {
-      const t = Math.min(4200, now - started)
-      const lift = inOutCubic(range(t, 280, 1180))
-      const settle = outCubic(range(t, 1680, 2680))
+    const renderStill = () => {
+      if (!renderer || !scene) return
+      pivot.rotation.set(0, 0, 0)
+      pivot.position.set(0, 0, 0)
+      pivot.scale.setScalar(1)
+      camera.position.set(0, 0.06, 7.4)
+      camera.lookAt(0, 0.02, 0)
+      renderer.render(scene, camera)
+    }
 
-      pivot.rotation.y = -0.62 + lift * 1.22
-      pivot.rotation.x = 0.18 - lift * 0.08
-      pivot.position.y = Math.sin(lift * Math.PI) * 0.1
-      pivot.scale.setScalar(1 - settle * 0.22)
+    const build = () => {
+      if (disposed || !renderer || !scene) return
+      try {
+      const loader = new SVGLoader()
+      const parsed = loader.parse(logoSvg)
+
+      parsed.paths.forEach((path, index) => {
+        const shapes = path.toShapes()
+        const color = index === 0 ? 0xd4a359 : 0xf0d7a4
+        for (const shape of shapes) {
+          const geometry = new THREE.ExtrudeGeometry(shape, {
+            depth: 8,
+            bevelEnabled: true,
+            bevelThickness: 0.42,
+            bevelSize: 0.24,
+            bevelSegments: 1,
+            curveSegments: 12,
+          })
+          geometry.computeVertexNormals()
+          const material = new THREE.MeshPhongMaterial({
+            color,
+            shininess: 26,
+            specular: 0x3a2c16,
+            side: THREE.DoubleSide,
+          })
+          const mesh = new THREE.Mesh(geometry, material)
+          group.add(mesh)
+          if (index !== 0) beds.push(mesh)
+        }
+      })
+
+      rawSize = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3())
+      built = true
+      resize()
+      renderer.compile(scene, camera)
+      renderStill()
+      root.classList.add('is-live')
+      waitForBoot(() => {
+        warmGlobe(() => {
+          if (disposed || finished) return
+          renderStill()
+          holdTimer = window.setTimeout(() => {
+            if (disposed || finished) return
+            started = performance.now()
+            frame = window.requestAnimationFrame(tick)
+          }, 80)
+        })
+      }, 4200)
+      } catch {
+        finish()
+      }
+    }
+
+    const tick = () => {
+      if (disposed || finished || !renderer || !scene) return
+      const t = performance.now() - started
+      const lift = smootherstep(range(t, 0, 980))
+      const settle = smootherstep(range(t, 1180, 1780))
+      liftNow = lift
+
+      pivot.rotation.y = lift * 0.78
+      pivot.rotation.x = 0.04 + lift * 0.1
+      pivot.position.y = Math.sin(lift * Math.PI) * 0.06
+      pivot.scale.setScalar(1 - settle * 0.08)
       group.scale.z = fit * (0.18 + lift * 0.82)
 
       beds.forEach((mesh, index) => {
-        mesh.position.z = lift * (0.1 * (beds.length - index))
-        const material = mesh.material as THREE.MeshStandardMaterial
-        material.transparent = settle > 0
-        material.opacity = 1 - settle
+        mesh.position.z = lift * (0.08 * (beds.length - index))
       })
-      if (wall) {
-        const material = wall.material as THREE.MeshStandardMaterial
-        material.transparent = settle > 0
-        material.opacity = 1 - settle
-      }
 
-      camera.position.z = 7.4 - lift * 0.7 + settle * 1.8
-      camera.position.y = 0.06 + lift * 0.12
-      camera.lookAt(0, 0, 0)
-      renderer.setClearColor(0x0b0f17, 1 - settle)
+      camera.position.z = 7.4 - lift * 0.42 + settle * 0.35
+      camera.position.y = 0.06 + lift * 0.08
+      camera.lookAt(0, 0.02, 0)
       renderer.render(scene, camera)
 
-      const globeReady = document.querySelector('[data-globe-ready="true"]') != null
-      if (t >= 2680 && (globeReady || t >= 4200)) {
+      if (settle >= 1) {
         finish()
         return
       }
+
       frame = window.requestAnimationFrame(tick)
     }
-    frame = window.requestAnimationFrame(tick)
 
     const skip = () => {
-      if (performance.now() - started < 450) return
+      if (performance.now() - bootStarted < 480) return
       finish()
     }
+
+    resize()
+    window.addEventListener('resize', resize)
     window.addEventListener('pointerdown', skip)
     window.addEventListener('keydown', skip)
+    frame = window.requestAnimationFrame(build)
 
     return () => {
+      disposed = true
       finished = true
       window.cancelAnimationFrame(frame)
+      window.clearTimeout(holdTimer)
+      window.clearTimeout(leaveTimer)
+      window.clearTimeout(failsafeTimer)
       window.removeEventListener('resize', resize)
       window.removeEventListener('pointerdown', skip)
       window.removeEventListener('keydown', skip)
-      renderer.dispose()
-      scene.traverse((object) => {
+      renderer?.dispose()
+      scene?.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose()
           const material = object.material
@@ -225,10 +362,14 @@ export function SplashIntro({ onDone }: SplashIntroProps) {
         }
       })
     }
-  }, [onDone, reduced])
+  }, [reduced])
 
   return (
-    <div className={`splash${leaving ? ' is-leaving' : ''}${reduced ? ' is-reduced' : ''}`} aria-hidden="true">
+    <div
+      ref={rootRef}
+      className={`splash${reduced ? ' is-reduced' : ''}`}
+      aria-hidden="true"
+    >
       {!reduced && <canvas ref={canvasRef} className="splash-canvas" />}
       <div className="splash-brand">
         <LogoMark className="splash-logo splash-logo-hold" />
